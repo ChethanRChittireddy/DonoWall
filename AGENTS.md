@@ -1,0 +1,3 @@
+After testing changes to DonoWall on macOS, leave only the latest local build running. Use `./run.sh` to test and replace previous instances from this checkout. Verify with `swift scripts/launch.swift --list`. Avoid opening additional copies with `open -n`. Never force-quit or close unrelated installations.
+
+For viewer-facing Twitch work, check the corresponding Chatterino implementation proactively. Maintain the coverage and priorities in CHAT-FEATURES.md. Compare behavior, defaults and edge cases, then implement a native Mac interaction appropriate for narrow windows. Do not copy source or assume every Chatterino option belongs in DonoWall.

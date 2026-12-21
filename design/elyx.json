@@ -1,0 +1,5 @@
+{
+  "assets": { "include": ["resources/assets"] },
+  "fonts": { "include": ["resources/fonts"] },
+  "files": { "include": ["."] }
+}

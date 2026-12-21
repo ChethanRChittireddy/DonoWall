@@ -1,0 +1,1319 @@
+Aligned = frame {
+  left: 0px,
+  top: 0px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 10px}},
+  fill: rgb(9.0196%, 9.4118%, 11.3725%),
+  corner-radius: 14px,
+  padding: [20px, 22px],
+  children: [
+    miso,
+    pixelpanda,
+    Shortcut,
+    MangoTea,
+    cobalt,
+    afterhoursarcade,
+    misoAgain
+  ],
+
+  miso = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message, time],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(47.451%, 86.6667%, 76.8627%),
+      contents: "miso",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 326px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "wait for the second jump 👀",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+
+    time = text {
+      width: 56px,
+      height: .auto,
+      fill: rgb(57.6471%, 58.8235%, 64.3137%),
+      contents: "19:42:58",
+      font-size: 11.5,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.8261,
+      align: .right
+    }
+  }
+
+  pixelpanda = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message, time],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(100%, 61.1765%, 65.8824%),
+      contents: "pixelpanda",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 326px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "that was the cleanest run yet",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+
+    time = text {
+      width: 56px,
+      height: .auto,
+      fill: rgb(57.6471%, 58.8235%, 64.3137%),
+      contents: "19:42:58",
+      font-size: 11.5,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.8261,
+      align: .right
+    }
+  }
+
+  Shortcut = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message, time],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(77.6471%, 67.0588%, 100%),
+      contents: "零時",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 326px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "If you take the shortcut through the courtyard you can save another ten seconds before the bridge.",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+
+    time = text {
+      width: 56px,
+      height: .auto,
+      fill: rgb(57.6471%, 58.8235%, 64.3137%),
+      contents: "19:42:59",
+      font-size: 11.5,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.8261,
+      align: .right
+    }
+  }
+
+  MangoTea = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message, time],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(100%, 72.9412%, 50.1961%),
+      contents: "MangoTea",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 326px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "we believe 🙌",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+
+    time = text {
+      width: 56px,
+      height: .auto,
+      fill: rgb(57.6471%, 58.8235%, 64.3137%),
+      contents: "19:43:00",
+      font-size: 11.5,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.8261,
+      align: .right
+    }
+  }
+
+  cobalt = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message, time],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(53.7255%, 78.0392%, 100%),
+      contents: "cobalt",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 326px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "ONE MORE RUN",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+
+    time = text {
+      width: 56px,
+      height: .auto,
+      fill: rgb(57.6471%, 58.8235%, 64.3137%),
+      contents: "19:43:01",
+      font-size: 11.5,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.8261,
+      align: .right
+    }
+  }
+
+  afterhoursarcade = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message, time],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(87.8431%, 77.6471%, 50.1961%),
+      contents: "afterhoursarcade",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 326px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "first time here, loving the vibes ❤️",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+
+    time = text {
+      width: 56px,
+      height: .auto,
+      fill: rgb(57.6471%, 58.8235%, 64.3137%),
+      contents: "19:43:02",
+      font-size: 11.5,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.8261,
+      align: .right
+    }
+  }
+
+  misoAgain = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message, time],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(47.451%, 86.6667%, 76.8627%),
+      contents: "miso",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 326px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "こんにちは！ glad I caught the stream",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+
+    time = text {
+      width: 56px,
+      height: .auto,
+      fill: rgb(57.6471%, 58.8235%, 64.3137%),
+      contents: "19:43:03",
+      font-size: 11.5,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.8261,
+      align: .right
+    }
+  }
+}
+
+MinuteGroups = frame {
+  left: 710px,
+  top: 0px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 8px}},
+  fill: rgb(9.0196%, 9.4118%, 11.3725%),
+  corner-radius: 14px,
+  padding: [20px, 22px],
+  children: [
+    minute0,
+    miso,
+    pixelpanda,
+    Shortcut,
+    minute3,
+    MangoTea,
+    cobalt,
+    afterhoursarcade,
+    misoAgain
+  ],
+
+  minute0 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    children: [time, rule],
+
+    time = text {
+      width: 36px,
+      height: .auto,
+      fill: rgb(62.7451%, 64.7059%, 70.5882%),
+      contents: "19:42",
+      font-size: 12,
+      font-family: "Inter",
+      font-style: "Medium",
+      line-height: 1.75
+    }
+
+    rule = frame {
+      width: 492px,
+      height: 1px,
+      fill: rgb(19.2157%, 20.3922%, 23.5294%),
+      corner-radius: 0.5px
+    }
+  }
+
+  miso = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [identity, message],
+
+    identity = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 9px}},
+      children: [dot, sender],
+
+      dot = frame {
+        width: 7px,
+        height: 7px,
+        fill: rgb(47.451%, 86.6667%, 76.8627%),
+        corner-radius: 3.5px
+      }
+
+      sender = text {
+        width: 121px,
+        height: .auto,
+        fill: rgb(74.902%, 76.4706%, 80.3922%),
+        contents: "miso",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "Medium",
+        line-height: 1.5556
+      }
+    }
+
+    message = text {
+      width: 390px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "wait for the second jump 👀",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  pixelpanda = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [identity, message],
+
+    identity = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 9px}},
+      children: [dot, sender],
+
+      dot = frame {
+        width: 7px,
+        height: 7px,
+        fill: rgb(100%, 61.1765%, 65.8824%),
+        corner-radius: 3.5px
+      }
+
+      sender = text {
+        width: 121px,
+        height: .auto,
+        fill: rgb(74.902%, 76.4706%, 80.3922%),
+        contents: "pixelpanda",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "Medium",
+        line-height: 1.5556
+      }
+    }
+
+    message = text {
+      width: 390px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "that was the cleanest run yet",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  Shortcut = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [identity, message],
+
+    identity = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 9px}},
+      children: [dot, sender],
+
+      dot = frame {
+        width: 7px,
+        height: 7px,
+        fill: rgb(77.6471%, 67.0588%, 100%),
+        corner-radius: 3.5px
+      }
+
+      sender = text {
+        width: 121px,
+        height: .auto,
+        fill: rgb(74.902%, 76.4706%, 80.3922%),
+        contents: "零時",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "Medium",
+        line-height: 1.5556
+      }
+    }
+
+    message = text {
+      width: 390px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "If you take the shortcut through the courtyard you can save another ten seconds before the bridge.",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  minute3 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    children: [time, rule],
+
+    time = text {
+      width: 36px,
+      height: .auto,
+      fill: rgb(62.7451%, 64.7059%, 70.5882%),
+      contents: "19:43",
+      font-size: 12,
+      font-family: "Inter",
+      font-style: "Medium",
+      line-height: 1.75
+    }
+
+    rule = frame {
+      width: 492px,
+      height: 1px,
+      fill: rgb(19.2157%, 20.3922%, 23.5294%),
+      corner-radius: 0.5px
+    }
+  }
+
+  MangoTea = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [identity, message],
+
+    identity = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 9px}},
+      children: [dot, sender],
+
+      dot = frame {
+        width: 7px,
+        height: 7px,
+        fill: rgb(100%, 72.9412%, 50.1961%),
+        corner-radius: 3.5px
+      }
+
+      sender = text {
+        width: 121px,
+        height: .auto,
+        fill: rgb(74.902%, 76.4706%, 80.3922%),
+        contents: "MangoTea",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "Medium",
+        line-height: 1.5556
+      }
+    }
+
+    message = text {
+      width: 390px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "we believe 🙌",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  cobalt = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [identity, message],
+
+    identity = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 9px}},
+      children: [dot, sender],
+
+      dot = frame {
+        width: 7px,
+        height: 7px,
+        fill: rgb(53.7255%, 78.0392%, 100%),
+        corner-radius: 3.5px
+      }
+
+      sender = text {
+        width: 121px,
+        height: .auto,
+        fill: rgb(74.902%, 76.4706%, 80.3922%),
+        contents: "cobalt",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "Medium",
+        line-height: 1.5556
+      }
+    }
+
+    message = text {
+      width: 390px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "ONE MORE RUN",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  afterhoursarcade = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [identity, message],
+
+    identity = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 9px}},
+      children: [dot, sender],
+
+      dot = frame {
+        width: 7px,
+        height: 7px,
+        fill: rgb(87.8431%, 77.6471%, 50.1961%),
+        corner-radius: 3.5px
+      }
+
+      sender = text {
+        width: 121px,
+        height: .auto,
+        fill: rgb(74.902%, 76.4706%, 80.3922%),
+        contents: "afterhoursarcade",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "Medium",
+        line-height: 1.5556
+      }
+    }
+
+    message = text {
+      width: 390px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "first time here, loving the vibes ❤️",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  misoAgain = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [identity, message],
+
+    identity = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {align-items: .center, item-gap: 9px}},
+      children: [dot, sender],
+
+      dot = frame {
+        width: 7px,
+        height: 7px,
+        fill: rgb(47.451%, 86.6667%, 76.8627%),
+        corner-radius: 3.5px
+      }
+
+      sender = text {
+        width: 121px,
+        height: .auto,
+        fill: rgb(74.902%, 76.4706%, 80.3922%),
+        contents: "miso",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "Medium",
+        line-height: 1.5556
+      }
+    }
+
+    message = text {
+      width: 390px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "こんにちは！ glad I caught the stream",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+}
+
+Stacked = frame {
+  left: 1420px,
+  top: 0px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 15px}},
+  fill: rgb(9.0196%, 9.4118%, 11.3725%),
+  corner-radius: 14px,
+  padding: [20px, 22px],
+  children: [
+    miso,
+    pixelpanda,
+    Shortcut,
+    MangoTea,
+    cobalt,
+    afterhoursarcade,
+    misoAgain
+  ],
+
+  miso = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [meta, message],
+
+    meta = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {item-gap: 10px}},
+      children: [sender, time],
+
+      sender = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(47.451%, 86.6667%, 76.8627%),
+        contents: "miso",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "SemiBold",
+        line-height: 1.3333
+      }
+
+      time = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(57.6471%, 58.8235%, 64.3137%),
+        contents: "19:42:58",
+        font-size: 11.5,
+        font-family: "Inter",
+        font-style: "Regular",
+        line-height: 1.5652
+      }
+    }
+
+    message = text {
+      width: 336px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "wait for the second jump 👀",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  pixelpanda = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [meta, message],
+
+    meta = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {item-gap: 10px}},
+      children: [sender, time],
+
+      sender = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(100%, 61.1765%, 65.8824%),
+        contents: "pixelpanda",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "SemiBold",
+        line-height: 1.3333
+      }
+
+      time = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(57.6471%, 58.8235%, 64.3137%),
+        contents: "19:42:58",
+        font-size: 11.5,
+        font-family: "Inter",
+        font-style: "Regular",
+        line-height: 1.5652
+      }
+    }
+
+    message = text {
+      width: 336px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "that was the cleanest run yet",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  Shortcut = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [meta, message],
+
+    meta = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {item-gap: 10px}},
+      children: [sender, time],
+
+      sender = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(77.6471%, 67.0588%, 100%),
+        contents: "零時",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "SemiBold",
+        line-height: 1.3333
+      }
+
+      time = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(57.6471%, 58.8235%, 64.3137%),
+        contents: "19:42:59",
+        font-size: 11.5,
+        font-family: "Inter",
+        font-style: "Regular",
+        line-height: 1.5652
+      }
+    }
+
+    message = text {
+      width: 336px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "If you take the shortcut through the courtyard you can save another ten seconds before the bridge.",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  MangoTea = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [meta, message],
+
+    meta = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {item-gap: 10px}},
+      children: [sender, time],
+
+      sender = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(100%, 72.9412%, 50.1961%),
+        contents: "MangoTea",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "SemiBold",
+        line-height: 1.3333
+      }
+
+      time = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(57.6471%, 58.8235%, 64.3137%),
+        contents: "19:43:00",
+        font-size: 11.5,
+        font-family: "Inter",
+        font-style: "Regular",
+        line-height: 1.5652
+      }
+    }
+
+    message = text {
+      width: 336px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "we believe 🙌",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  cobalt = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [meta, message],
+
+    meta = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {item-gap: 10px}},
+      children: [sender, time],
+
+      sender = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(53.7255%, 78.0392%, 100%),
+        contents: "cobalt",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "SemiBold",
+        line-height: 1.3333
+      }
+
+      time = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(57.6471%, 58.8235%, 64.3137%),
+        contents: "19:43:01",
+        font-size: 11.5,
+        font-family: "Inter",
+        font-style: "Regular",
+        line-height: 1.5652
+      }
+    }
+
+    message = text {
+      width: 336px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "ONE MORE RUN",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  afterhoursarcade = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [meta, message],
+
+    meta = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {item-gap: 10px}},
+      children: [sender, time],
+
+      sender = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(87.8431%, 77.6471%, 50.1961%),
+        contents: "afterhoursarcade",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "SemiBold",
+        line-height: 1.3333
+      }
+
+      time = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(57.6471%, 58.8235%, 64.3137%),
+        contents: "19:43:02",
+        font-size: 11.5,
+        font-family: "Inter",
+        font-style: "Regular",
+        line-height: 1.5652
+      }
+    }
+
+    message = text {
+      width: 336px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "first time here, loving the vibes ❤️",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  misoAgain = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [meta, message],
+
+    meta = frame {
+      width: .auto,
+      height: .auto,
+      layout: {stack: {item-gap: 10px}},
+      children: [sender, time],
+
+      sender = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(47.451%, 86.6667%, 76.8627%),
+        contents: "miso",
+        font-size: 13.5,
+        font-family: "Inter",
+        font-style: "SemiBold",
+        line-height: 1.3333
+      }
+
+      time = text {
+        width: .auto,
+        height: .auto,
+        fill: rgb(57.6471%, 58.8235%, 64.3137%),
+        contents: "19:43:03",
+        font-size: 11.5,
+        font-family: "Inter",
+        font-style: "Regular",
+        line-height: 1.5652
+      }
+    }
+
+    message = text {
+      width: 336px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "こんにちは！ glad I caught the stream",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+}
+
+Reading = frame {
+  left: 1940px,
+  top: 0px,
+  width: .auto,
+  height: .auto,
+  layout: {stack: {direction: .column, item-gap: 9px}},
+  fill: rgb(9.0196%, 9.4118%, 11.3725%),
+  corner-radius: 14px,
+  padding: [20px, 22px],
+  children: [
+    minute0,
+    miso,
+    pixelpanda,
+    Shortcut,
+    minute3,
+    MangoTea,
+    cobalt,
+    afterhoursarcade,
+    misoAgain
+  ],
+
+  minute0 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 14px}},
+    children: [time, rule],
+
+    time = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(62.7451%, 64.7059%, 70.5882%),
+      contents: "19:42",
+      font-size: 12,
+      font-family: "Inter",
+      font-style: "Medium",
+      line-height: 1.75,
+      align: .right
+    }
+
+    rule = frame {
+      width: 396px,
+      height: 1px,
+      fill: rgb(19.2157%, 20.3922%, 23.5294%),
+      corner-radius: 0.5px
+    }
+  }
+
+  miso = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(47.451%, 86.6667%, 76.8627%),
+      contents: "miso",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 396px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "wait for the second jump 👀",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  pixelpanda = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(100%, 61.1765%, 65.8824%),
+      contents: "pixelpanda",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 396px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "that was the cleanest run yet",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  Shortcut = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(77.6471%, 67.0588%, 100%),
+      contents: "零時",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 396px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "If you take the shortcut through the courtyard you can save another ten seconds before the bridge.",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  minute3 = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {align-items: .center, item-gap: 14px}},
+    children: [time, rule],
+
+    time = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(62.7451%, 64.7059%, 70.5882%),
+      contents: "19:43",
+      font-size: 12,
+      font-family: "Inter",
+      font-style: "Medium",
+      line-height: 1.75,
+      align: .right
+    }
+
+    rule = frame {
+      width: 396px,
+      height: 1px,
+      fill: rgb(19.2157%, 20.3922%, 23.5294%),
+      corner-radius: 0.5px
+    }
+  }
+
+  MangoTea = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(100%, 72.9412%, 50.1961%),
+      contents: "MangoTea",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 396px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "we believe 🙌",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  cobalt = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(53.7255%, 78.0392%, 100%),
+      contents: "cobalt",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 396px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "ONE MORE RUN",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  afterhoursarcade = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(87.8431%, 77.6471%, 50.1961%),
+      contents: "afterhoursarcade",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 396px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "first time here, loving the vibes ❤️",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+
+  misoAgain = frame {
+    width: .auto,
+    height: .auto,
+    layout: {stack: {item-gap: 14px}},
+    children: [sender, message],
+
+    sender = text {
+      width: 130px,
+      height: .auto,
+      fill: rgb(47.451%, 86.6667%, 76.8627%),
+      contents: "miso",
+      font-size: 14,
+      font-family: "Inter",
+      font-style: "SemiBold",
+      line-height: 1.5,
+      align: .right
+    }
+
+    message = text {
+      width: 396px,
+      height: .auto,
+      fill: rgb(92.1569%, 92.549%, 94.1176%),
+      contents: "こんにちは！ glad I caught the stream",
+      font-size: 15,
+      font-family: "Inter",
+      font-style: "Regular",
+      line-height: 1.4
+    }
+  }
+}

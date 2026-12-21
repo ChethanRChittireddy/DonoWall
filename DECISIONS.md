@@ -1,6 +1,6 @@
 # DonoWall decisions
 
-Last updated 2026-12-21. The first Mac renderer prototype runs on a local Rust replay.
+Last updated 2026-12-21. The Mac prototype supports replay and guest Twitch tabs.
 
 DonoWall is a native Twitch chat client for everyday viewers and chatters. Moderator tools may follow later.
 
@@ -36,6 +36,12 @@ GPUI would give us one UI codebase for all three desktop systems. It also draws 
 
 SwiftUI owns the application. The transcript needs pixel-level scroll anchoring, selection across messages and independent redraws of animated emotes inside wrapped text. AppKit gives us direct control over these operations. This is a control and measurement decision. We have no comparative SwiftUI benchmark. Custom drawing also makes us responsible for selection, copying, keyboard navigation and accessibility.
 
+### Reading and interaction
+
+Start with the familiar inline sender, colon and message. Use the Mac system font with semibold names and regular body text. Keep wrapped lines closer together than separate messages. Leave columns and stacked layouts as design experiments.
+
+Use native AppKit scrolling with system elasticity. Follow new messages only at the bottom. Keep the transcript opaque for contrast. Use the native toolbar and reserve Liquid Glass for controls such as Jump to latest on macOS 26 and later.
+
 ## Version 1
 
 Twitch only.
@@ -46,7 +52,7 @@ Twitch only.
 - Emote autocomplete. Typing `:` plus a letter shows matches with previews, recently used first. Tab or Enter inserts one.
 - Settings for font, text size, emote size, spacing, timestamps and theme
 - Themes: native light and dark, the four Catppuccin flavors, Tokyo Night, Gruvbox and Rosé Pine
-- Minimal mode, a frameless window with only chat. Controls appear on hover. Always-on-top is optional.
+- Minimal mode, a frameless window with only chat. Restore controls with ⇧⌘M or the transcript context menu. Option-drag moves the window.
 
 Not in version 1: mod tools, outside plugins, and any service other than Twitch.
 
@@ -71,7 +77,7 @@ The earlier synthetic Core Text row measurement of roughly 0.2 ms is a starting 
 
 ### Current prototype
 
-Rust generates deterministic messages. UniFFI sends batches to Swift. The Mac view keeps up to 4,096 rows, caches Core Text lines and draws visible rows with pulsing vector hearts as emote placeholders. The display link stops on pause or window occlusion. The replay caps catch-up at 250 ms per tick.
+Rust generates deterministic messages. UniFFI sends batches to Swift. The Mac view keeps up to 4,096 rows, caches Core Text lines and draws visible rows. Use the provider's 1× dimensions for 7TV and FFZ when available, scaled at 100% by default. Reserve the full inline width before image loading. Each line grows only for its tallest emote. Overlay groups share one advance using the largest layer bounds. Cap dimensions at 144 by 64 points, preserving aspect ratio. ImageIO decodes off the main thread, with up to four simultaneous loads and a 48 MiB decoded cache shared across tabs. Animate only changed visible slots using GIF timing. Respect Reduce Motion. Render up to three badges before each sender, matching keys and versions to CDN artwork with a symbol fallback. The display link stops on pause or window occlusion. The replay caps catch-up at 250 ms per tick.
 
 This baseline lays out text on the main thread, including reflow on resize. Profile that cost before moving layout and rasterization to a worker. Keep Core Text layout objects confined to their owning queue. The status counter measures callbacks, not presented frames. No performance target is certified yet.
 
@@ -79,11 +85,18 @@ This baseline lays out text on the main thread, including reflow on resize. Prof
 
 Rust owns Twitch sessions, normalized events, emote resolution and autocomplete ranking. Each platform owns its UI, layout and rendering. Keep provider interfaces small. Defer external plugins, WebAssembly and runtime feature swapping. Theme and settings files may reload independently.
 
-## Twitch
+## Twitch onboarding
 
-- Start with authenticated EventSub reads and Helix sends. Register the Twitch app before live integration.
-- Anonymous reading worked in an earlier experiment. Verify guest IRC behavior separately before promising it.
-- Preserve stable channel, message and user IDs, replies, deletions and chat clears. Moderator actions and permissions can wait.
+1. Give viewers immediate access to **Open channel** from the plus button, ⌘T or the ⌘K command palette. Accept a name or channel URL. Focus existing tabs on repeat opens. Keep replay visibly separate.
+2. First launch offers guest reading, optional Twitch connection and a local replay. Resume the workspace on later launches. Guest mode uses one anonymous IRC WebSocket per tab in Swift for now. Rust parses [IRC tags and events](https://dev.twitch.tv/docs/chat/irc/). Guest access is best effort. Show connection state, empty chat, failure and retry in place. Keep existing messages during reconnect. Suspend sockets and display callbacks during sleep. Rejoin on wake. Ping idle or active sockets every 45 seconds with a 15-second deadline. The guest path has no sending or account permissions.
+3. Use [Twitch authorization code with PKCE](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/) for the public desktop client. Accept a matching state once via loopback or manual return URL, with device authorization as a fallback. Keep the verifier in memory. Guest reading remains available. Request only `user:write:chat` for Helix sends. Store the session in Keychain, check it on launch and periodically, and remove it on local sign-out. Temporarily disable sending during validation outages and retry validation with backoff. Never retry a send automatically. The Mac bundle includes the DonoWall public client ID. Keep client secrets out of the app.
+4. Later, evaluate PKCE and EventSub for authenticated reading. Defer moderator scopes until moderator features ship.
+
+## Compact windows
+
+Apply Twitch deletions, timeouts, bans and room clears silently to retained messages and queued messages in arrival order. Keep the recent-messages view in sync. Treat a missing target ID with a login as a user event.
+
+Use a single 38-point row for window controls and channel actions. Hide the app title and omit the footer in guest chats. Each pane has a single channel selector with the name and chevron together. The avatar opens details. Keep viewer count on the trailing side, with secondary actions under More. Sender account selection lives in More and beside the composer and is stored per channel. Minimal mode hides the entire row, traffic lights and composer. Keep Minimal mode names softly tinted and badges smaller. Clicking a sender or mention opens recent local messages for that channel. Support previous and next shortcuts and trackpad swipes. Represent a split as a persistent pair with overlapping channel images and stack below 620 points. Keep tabs in the header and reserve the active name when collapsing to overflow. Restore tabs and recent names across launches. Store no message archive by default. Each transcript has a circular jump button in its lower trailing corner. Reserve glass for controls, leaving message text on an opaque background.
 
 ## Release
 
@@ -99,6 +112,17 @@ Use local ad hoc signing for the prototype. Plan a Developer ID signed and notar
 
 ## Still open
 
-- Who registers the Twitch app, and when
 - When to get the Apple Developer license
 - The oldest macOS version we support
+
+## Reading before joining
+
+Offer an opt-in under Chat settings for the [recent-messages service](https://recent-messages.robotty.de/api). Fetch up to 50 earlier messages on first join, independently of live delivery. Send the public channel name without account credentials. Skip unavailable history silently. Filter out moderated messages, duplicate IDs and timestamps after joining. Cancel pending history on live moderation to avoid restoring removed content. Keep a single Joined chat divider in the transcript and preserve the scroll anchor. On reconnect, request up to 50 messages since the last live event if opted in. Reserve ordered IDs before live delivery resumes, then merge by remote ID.
+
+## Reply context and local preferences
+
+Resolve reply IDs against retained rows. Do not render a quoted body from IRC tags when the original is missing. The chain preview and sender history share a native popover and jump behavior. Keep mention notifications local and bounded. Hide rules remove matching rows from retained memory. No account credentials are needed for guest mentions.
+
+## Feature review
+
+Use [the everyday chat checklist](CHAT-FEATURES.md) when planning viewer features. Check Chatterino for use cases and edge cases, keep default controls sparse and verify at narrow widths. Keep chat on top is optional. Message search uses an in-memory snapshot, debounced input and up to 100 matches, with a jump to the original row.

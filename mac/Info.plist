@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+<key>TwitchClientID</key><string>ne2kpi07fq90mofgivjpx0vcnc9kig</string>
 <key>CFBundleIdentifier</key><string>dev.donowall.prototype</string>
+<key>CFBundleIconFile</key><string>DonoWall</string>
+<key>CFBundleIconName</key><string>DonoWall</string>
 <key>CFBundleName</key><string>DonoWall</string>
 <key>CFBundleExecutable</key><string>DonoWall</string>
 <key>CFBundlePackageType</key><string>APPL</string>
