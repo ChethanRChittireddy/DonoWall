@@ -56,13 +56,59 @@ func copyString(_ value: String) {
     NSPasteboard.general.setString(value, forType: .string)
 }
 
+struct ReplySwipe {
+    private var x: CGFloat = 0
+    private var vertical: CGFloat = 0
+    private var rejected = false
+    private(set) var horizontal = false
+    var ready: Bool { horizontal && x >= 75 }
+    var reveal: CGFloat {
+        guard horizontal else { return 0 }
+        let distance = max(0,x - 5)
+        return min(distance,52) + 18 * (1 - exp(-max(0,distance - 52)/32))
+    }
+    mutating func move(_ dx:CGFloat,_ dy:CGFloat) {
+        guard !rejected else { return }
+        x += dx
+        vertical += abs(dy)
+        if !horizontal && max(abs(x),vertical) >= 6 {
+            horizontal = x > 2 * vertical
+            rejected = !horizontal
+        }
+    }
+}
+
 final class ChatScrollView: NSScrollView {
+    private var gesture = ReplySwipe()
+    private weak var target: Row?
     private var dx: CGFloat = 0
     private var dy: CGFloat = 0
     private var switched = false
     override func scrollWheel(with event: NSEvent) {
-        guard Preferences.shared.swipe, event.hasPreciseScrollingDeltas, !event.phase.isEmpty else {
+        let mode = Preferences.shared.swipe
+        if mode != .reply || event.phase.contains(.began) {
+            if target != nil { (documentView as? Transcript)?.endSwipeReply(commit:false) }
+            target = nil
+        }
+        guard mode != .off, event.hasPreciseScrollingDeltas, !event.phase.isEmpty else {
             super.scrollWheel(with: event); return
+        }
+        if mode == .reply, let transcript = documentView as? Transcript {
+            if event.phase.contains(.began) {
+                gesture = ReplySwipe()
+                target = transcript.replyTarget(at:transcript.convert(event.locationInWindow,from:nil))
+            }
+            guard let row = target else { super.scrollWheel(with:event); return }
+            // Follow physical finger movement regardless of the natural scrolling setting.
+            let movement = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+            gesture.move(movement,event.scrollingDeltaY)
+            if gesture.horizontal { transcript.updateSwipeReply(row,gesture) }
+            if event.phase.contains(.cancelled) || event.phase.contains(.ended) {
+                target = nil
+                transcript.endSwipeReply(commit:gesture.ready && !event.phase.contains(.cancelled))
+            }
+            if !gesture.horizontal { super.scrollWheel(with:event) }
+            return
         }
         if event.phase.contains(.began) { dx = 0; dy = 0; switched = false }
         dx += event.scrollingDeltaX

@@ -63,16 +63,22 @@ final class Mentions: ObservableObject {
 
     func receive(_ message: ChatMessage, in tab: Controls, overrideLogin: String? = nil) {
         guard let channel = tab.channel, !message.remoteId.isEmpty,
-              message.body.contains("@"), !Preferences.shared.muted.contains(channel),
+              (message.body.contains("@") || !message.parentLogin.isEmpty), !Preferences.shared.muted.contains(channel),
               let login = overrideLogin ?? tab.watchedLogin, login != message.login else { return }
         let text = message.body as NSString
-        guard Row.mentionPattern.matches(in:message.body,range:NSRange(location:0,length:text.length)).contains(where: {
+        let reply = message.parentLogin == login
+        guard reply || Row.mentionPattern.matches(in:message.body,range:NSRange(location:0,length:text.length)).contains(where: {
             guard text.substring(with:$0.range(at:1)).lowercased() == login else { return false }
             let prefix = text.substring(to:$0.range.location).split(separator:" ",omittingEmptySubsequences:false).last ?? ""
             return !prefix.contains("://")
         }) else { return }
         var next = Array(items.prefix(99))
-        next.insert(Item(channel:channel,message:message,unread: !tab.active || !tab.following || !NSApp.isActive),at:0)
+        let unread = !tab.active || !tab.following || !NSApp.isActive
+        if unread && Preferences.shared.notifyMentions && overrideLogin == nil {
+            let action = reply ? " replied in #" : " mentioned you in #"
+            ViewerAlerts.shared.send(message.author + action + channel,body:message.body,channel:channel,message:message.remoteId)
+        }
+        next.insert(Item(channel:channel,message:message,unread:unread),at:0)
         items = next
     }
 

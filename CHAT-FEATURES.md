@@ -4,6 +4,10 @@ The reference for this review is [Chatterino d0b309f](https://github.com/Chatter
 
 ## Mac viewer checklist
 
+Appearance offers searchable installed Mac font families for chat, with System as the default, and optional alternating message backgrounds. Keep wrapped lines together, preserve shading when prepending history or evicting rows, and give mention and search highlights priority.
+
+Next for reading comfort, add a small sample transcript to Appearance, a reset for typography alone, and keyboard shortcuts to enlarge, reduce and reset chat text. Follow the Mac clock preference for timestamps and offer seconds for busy rooms. [Chatterino’s settings](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/singletons/Settings.hpp) include a configurable timestamp format.
+
 | Priority | Viewer need | Behavior to preserve |
 | --- | --- | --- |
 | 1 | Understand replies | Render one quiet parent line with a jump to the original when retained. Remove previews when the parent is moderated. Allow starting and cancelling a reply once sending is verified. |
@@ -19,7 +23,7 @@ Like [Chatterino’s split header](https://github.com/Chatterino/chatterino2/blo
 
 ## Tabs
 
-[Chatterino tab highlights](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/helper/NotebookTab.cpp) distinguish chats needing attention. DonoWall groups split panes into one tab and surfaces unread mentions from either chat. An inactive tab uses cached metadata for hover details. Show overlapping avatars on the collapsed pair and one identity per visible pane. Share the add and More controls. Show × at the trailing edge on hover only. ⌘W closes the focused channel. ⌘T opens the channel picker. Recent channel pictures persist at up to 64 pixels on disk and update when the Twitch logo URL changes. Show the sender’s Twitch avatar next to the draft and float the Guest switcher at the bottom right of its own pane, below Jump to Latest. Hide the switcher in Minimal mode and Replay. Keep Replay in the picker when reading live channels.
+[Chatterino tab highlights](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/helper/NotebookTab.cpp) distinguish chats needing attention. DonoWall groups split panes into one tab and surfaces unread mentions from either chat. An inactive tab uses cached metadata for hover details. Show overlapping avatars on the collapsed pair and one identity per visible pane. Share the add and More controls. Show × at the trailing edge on hover only. ⌘W closes the focused channel. ⌘T opens the channel picker. First joins request a small Twitch thumbnail, fall back to the original, and reuse pending downloads from channel selection. Recent channel pictures persist at up to 64 pixels on disk and update when the Twitch logo URL changes. Show the sender’s Twitch avatar next to the draft and float the Guest switcher at the bottom right of its own pane, below Jump to Latest. Hide the switcher in Minimal mode. Show an empty channel chooser after the last chat closes. Reserve Replay for automated tests.
 
 ## Conversation previews
 
@@ -28,7 +32,7 @@ Like [Chatterino’s split header](https://github.com/Chatterino/chatterino2/blo
 ## Already covered or partial
 
 - [Channel and recent history](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/providers/twitch/TwitchChannel.cpp#L1436-L1538) — optional initial history, automatic socket retries, bounded reconnect backfill with consent.
-- [Reading and highlight preferences](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/singletons/Settings.hpp) — always on top, Minimal mode, badges, emote sizing, sender history, clickable mentions, local search and highlight for the selected account. In-app mentions include per-channel mute. System notifications remain deferred.
+- [Reading and highlight preferences](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/singletons/Settings.hpp) — always on top, Minimal mode, badges, emote sizing, sender history, clickable mentions, local search and highlight for the selected account. In-app mentions include per-channel mute. System notifications are opt-in for unread mentions, replies and selected live channels.
 - [Input](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/splits/SplitInput.cpp) — Reply composition, emote favorites and input recall. Real Twitch sending needs end-to-end verification.
 - [Moderation](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/providers/twitch/IrcMessageHandler.cpp#L495-L610) — silent removals. Defer moderator tools, logs and elevated permissions.
 
@@ -56,3 +60,18 @@ Exercise reconnects and sleep/wake, VoiceOver, multi-hour CPU and memory use acr
 
 
 Like [Chatterino’s tooltip refresh](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/TooltipWidget.cpp#L80-L96), limit playback to animated content. Draft attachments, autocomplete, enlarged previews and reply or history rows sample the transcript cache at up to 30 fps. Retain the poster when motion is disabled. Frame changes should redraw the existing attachment without touching text, selection or undo.
+
+## Viewer milestones
+
+- The [Chatterino emote browser](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/dialogs/EmotePopup.cpp) groups emote sets. DonoWall combines search, provider filters, favorites and recents in a compact popover. Use Twitch’s available user emotes with broadcaster context only for the sender. Render received Twitch emotes from message tags.
+- The [followed channels window](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/FollowedChannelsWindow.cpp) includes offline channels. DonoWall puts live follows in ⌘T and keeps direct opening independent of directory requests.
+- Compare [shared notices](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/providers/twitch/IrcMessageHandler.cpp#L739) with the Rust fixtures. Keep origin metadata separate from reply hit areas. Use native link previews, a quiet trailing-edge reply arrow and an optional right swipe that slides the message to reveal Reply in place of chat switching, opt-in unread alerts and silent moderation.
+- Verify real Twitch entitlement changes, moderator exemptions from slow mode, shared chat attribution, notification delivery and account renewal in controlled live channels before release.
+
+[Chatterino’s split header](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/splits/SplitHeader.cpp#L65-L96) abbreviates room modes inline. Start with one line and grow to four wrapped lines before scrolling. Align mention suggestions by the widest visible badge group. Show one quiet restriction icon per restricted pane in the header, including for guests. Prioritize follower and subscriber locks. List every rule on hover and share the details with the channel popover. Show the send cooldown in the send button’s space.
+
+## Connections and writing
+
+Keep provider accounts together in Settings → Connections. [Chatterino’s account page](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/settingspages/AccountsPage.cpp) manages saved identities. DonoWall keeps sender choice per pane, with Twitch as the first supported provider. Keep every settings section the same size so the sidebar and standard window buttons stay in place.
+
+Restore the sender photo from a separate account cache and refresh it on session validation, even when the account menu stays closed. The Mac composer floats over the transcript. Its measured height adds end clearance without changing message coordinates. Exclude the composer from transcript cursor updates and hover pauses. Keep the send arrow inside the composer and the avatar and optional emote picker separate. Hiding the picker button preserves ⌘/ and inline completion. Suppress edge fades in Minimal mode. Verify that changing composer height preserves scroll position while reading history.

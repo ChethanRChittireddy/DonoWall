@@ -18,14 +18,19 @@ final class Row {
     var highlighted = false
     weak var parent: Row?
     private let previewBody: Bool
-    var replyHeight: CGFloat { previewBody || message.parentId.isEmpty ? 0 : 18 }
+    var sourceName: String?
+    var replyHeight: CGFloat {
+        if previewBody { return 0 }
+        return (message.parentId.isEmpty ? 0 : 18) + (message.sourceRoom.isEmpty ? 0 : 16)
+    }
+    var hasParent: Bool { !message.parentId.isEmpty && !previewBody }
     private var inset: CGFloat { previewBody ? 0 : Self.inset }
     static let clock: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
         return f
     }()
-    private var textOffset: CGFloat { (textSize * 0.36).rounded() + gap/2 }
+    private var textOffset: CGFloat = 0
     static let inset: CGFloat = 14
     private var baseline: CGFloat { replyHeight + ((heights.first ?? 22)/2).rounded(.down) + textOffset }
     static let colors = [0x72DAC7, 0xFFB586, 0xFF95AB, 0x80CAFF, 0xE5CB7A, 0xC5A3FA].map {
@@ -106,7 +111,9 @@ final class Row {
         textSize = previewBody ? max(13,CGFloat(prefs.fontSize)-1) : CGFloat(prefs.fontSize)
         stamp = prefs.timestamps && !previewBody ? Self.clock.string(from:received) : nil
         highlighted = prefs.rules.highlights(message.body)
-        let bodyFont = NSFont.systemFont(ofSize:textSize)
+        let bodyFont = prefs.chatFont(ofSize:textSize)
+        textOffset = (bodyFont.capHeight / 2).rounded() + gap/2
+        let minimumHeight = max(textSize + 7, ceil(bodyFont.ascender - bodyFont.descender + bodyFont.leading))
         let scale = CGFloat(prefs.size)/100
         tops.removeAll(keepingCapacity: true)
         heights.removeAll(keepingCapacity: true)
@@ -124,8 +131,15 @@ final class Row {
         }
         let palette = minimal ? Self.quietColors : Self.colors
         let text = NSMutableAttributedString(string: previewBody ? "" : message.author + ": ", attributes: [
-            .font: NSFont.systemFont(ofSize: textSize - (minimal ? 1 : 0),weight:minimal ? .medium : .semibold), .foregroundColor: palette[Int(message.color) % palette.count]
+            .font: prefs.chatFont(ofSize: textSize - (minimal ? 1 : 0),weight:minimal ? .medium : .semibold), .foregroundColor: palette[Int(message.color) % palette.count]
         ])
+        if !message.activity.isEmpty {
+            let label = message.activity + (message.body.isEmpty ? "" : " · ")
+            text.append(NSAttributedString(string:label,attributes:[
+                .font:prefs.chatFont(ofSize:textSize-1,weight:.medium),.foregroundColor:NSColor.systemPurple.blended(withFraction:0.5,of:.white) ?? .secondaryLabelColor
+            ]))
+        }
+        let bodyStart = text.length
         let plain: [NSAttributedString.Key: Any] = [.font: bodyFont, .foregroundColor: NSColor(white: 0.91, alpha: 1)]
         var keys: [(Int, EmoteKey, String)] = []
         var buffer = ""
@@ -158,7 +172,7 @@ final class Row {
         rendered = text.string as NSString
         mentions.removeAll(keepingCapacity: true)
         if message.body.contains("@") {
-            let start = previewBody ? 0 : message.author.utf16.count + 2
+            let start = bodyStart
             let body = NSRange(location:start,length:rendered.length-start)
             for match in Self.mentionPattern.matches(in: rendered as String, range: body) {
                 guard !links.contains(where: { NSIntersectionRange($0.0,match.range).length > 0 }) else { continue }
@@ -166,7 +180,7 @@ final class Row {
                 mentions.append((match.range,login))
                 text.addAttributes([.foregroundColor: minimal ? NSColor(srgbRed:0.64, green:0.76, blue:0.82, alpha:1) :
                     NSColor(srgbRed:0.54, green:0.82, blue:1, alpha:1),
-                    .font: NSFont.systemFont(ofSize:textSize,weight:.medium)], range:match.range)
+                    .font: prefs.chatFont(ofSize:textSize,weight:.medium)], range:match.range)
             }
         }
         // Inline attachments use the 1x geometry, independently of the Retina asset.
@@ -193,7 +207,7 @@ final class Row {
             guard count > 0 else { break }
             let line = CTTypesetterCreateLine(setter, CFRange(location: start, length: count))
             let end = start+count
-            var lineHeight: CGFloat = textSize + 7
+            var lineHeight = minimumHeight
             for (i,box) in sizes where i >= start && i < end {
                 lineHeight = max(lineHeight,box.height+1)
             }
@@ -275,7 +289,12 @@ final class Row {
                 .font:NSFont.monospacedDigitSystemFont(ofSize:10,weight:.regular),
                 .foregroundColor:NSColor.secondaryLabelColor])
         }
-        if replyHeight > 0 {
+        if !previewBody && !message.sourceRoom.isEmpty {
+            let label = sourceName.map { "Shared · #" + $0 } ?? "Shared · room " + message.sourceRoom
+            (label as NSString).draw(at:CGPoint(x:inset,y:y + replyHeight - 16),withAttributes:[
+                .font:NSFont.systemFont(ofSize:11,weight:.medium),.foregroundColor:NSColor.secondaryLabelColor])
+        }
+        if hasParent {
             let caption = parent.map { "↳  " + $0.message.author + "   " + String($0.message.body.prefix(150)) } ?? "↳  Earlier message unavailable"
             let style = NSMutableParagraphStyle()
             style.lineBreakMode = .byTruncatingTail

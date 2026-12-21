@@ -33,9 +33,9 @@ struct ChannelInfo: Decodable {
     let stream: Stream?
     let chatSettings: Rules?
 
-    static func fetch(_ login: String) async -> ChannelInfo? {
+    static func fetch(_ login: String, byID: Bool = false) async -> ChannelInfo? {
         guard let name = await Tabs.login(login),
-              let url = URL(string: "https://api.ivr.fi/v2/twitch/user?login=" + name),
+              let url = URL(string: "https://api.ivr.fi/v2/twitch/user?" + (byID ? "id=" : "login=") + name),
               let (data,response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         let decoder = JSONDecoder()
@@ -68,6 +68,15 @@ struct ChannelIdentity: View {
     @LocalState private var switching = false
     var secondary: Bool { tab === tabs.split }
     var login: String { tab.channel ?? "" }
+
+    private var modes: RoomModes {
+        guard tab.roomID == nil else { return tab.modes }
+        guard !stale, let settings = info?.chatSettings else { return tab.modes }
+        return RoomModes(slow:settings.slowModeDurationSeconds ?? 0,
+                         followers:settings.followersOnlyDurationMinutes ?? -1,
+                         subscribers:settings.isSubscribersOnlyModeEnabled ?? false,
+                         emotes:settings.isEmoteOnlyModeEnabled ?? false)
+    }
 
     private var name: String { info?.displayName ?? tab.channel ?? "Replay" }
     private var live: Bool { info?.stream != nil && !stale }
@@ -122,6 +131,9 @@ struct ChannelIdentity: View {
                     }
                 }.frame(width:205).padding(10)
             }
+            if tab.channel != nil && modes.restricted {
+                RoomModeButton(modes:modes)
+            }
             if sharedActions && inbox.items.contains(where: \.unread) {
                 Button { tabs.sheet = .mentions } label: { Image(systemName:"at.circle.fill").foregroundStyle(.tint) }
                     .background(HandCursor()).help("Unread mentions")
@@ -133,7 +145,7 @@ struct ChannelIdentity: View {
                 } label: {
                     Image(systemName:tab.paused ? "play.fill" : "pause.fill")
                         .frame(width:24,height:26).contentShape(Rectangle())
-                }.background(HandCursor()).help(tab.paused ? "Resume replay (⌘P)" : "Pause replay (⌘P)")
+                }.background(HandCursor()).help(tab.paused ? "Resume replay (⌘P)" : "Pause replay")
             }
             if sharedActions {
                 Button { tabs.sheet = .channel } label: {
@@ -251,13 +263,9 @@ struct ChannelIdentity: View {
                         HStack { Text("Live for"); Text(start,style:.timer).monospacedDigit() }.foregroundStyle(.secondary)
                     }
                 } else if info != nil { Text("Offline") }
-                if let rules = info?.chatSettings {
-                    if let minutes = rules.followersOnlyDurationMinutes, minutes >= 0 {
-                        Text(minutes == 0 ? "Followers only" : "Followers only · \(minutes) min")
-                    }
-                    if let seconds = rules.slowModeDurationSeconds, seconds > 0 { Text("Slow mode · \(seconds)s") }
-                    if rules.isSubscribersOnlyModeEnabled == true { Text("Subscribers only") }
-                    if rules.isEmoteOnlyModeEnabled == true { Text("Emotes only") }
+                if modes.restricted {
+                    Divider()
+                    RoomRequirements(modes:modes)
                 }
                 Divider()
                 Link("Open on Twitch",destination: URL(string:"https://www.twitch.tv/" + login)!)
@@ -275,6 +283,20 @@ private struct PaneCommands: View {
         Button("Find in chat…") { tabs.sheet = tab === tabs.split ? .findSecondary : .find }
         if let channel = tab.channel {
             SenderMenu(tab:tab)
+            Toggle("Notify When Live",isOn:Binding(get:{ prefs.liveAlerts.contains(channel) },set:{ enabled in
+                if !enabled { prefs.liveAlerts.removeAll { $0 == channel }; return }
+                Task {
+                    guard prefs.liveAlerts.count < 10 else {
+                        tab.notice = "Remove a live alert in Settings → Notifications before adding another."
+                        return
+                    }
+                    guard await ViewerAlerts.shared.enable() else {
+                        tab.notice = "Allow DonoWall notifications in System Settings."
+                        return
+                    }
+                    if !prefs.liveAlerts.contains(channel) { prefs.liveAlerts.append(channel) }
+                }
+            }))
             Button(prefs.muted.contains(channel) ? "Unmute mentions" : "Mute mentions") {
                 if prefs.muted.contains(channel) { prefs.muted.removeAll { $0 == channel } }
                 else { prefs.muted.append(channel); Mentions.shared.discard(channel) }

@@ -11,7 +11,7 @@ final class ChannelAvatars: ObservableObject {
     }
     @Published private(set) var images: [String:NSImage] = [:]
     private var entries: [String:Entry] = [:]
-    private var pending: [String:Task<Void,Never>] = [:]
+    private var pending: [String:(url:URL,task:Task<Void,Never>)] = [:]
     private var recent = Set<String>()
     private var retained = Set<String>()
     private let io = DispatchQueue(label:"DonoWall.channelAvatars",qos:.utility)
@@ -37,7 +37,7 @@ final class ChannelAvatars: ObservableObject {
         recent = next
         retained = keep
         for key in Array(pending.keys) where !keep.contains(key) {
-            pending.removeValue(forKey:key)?.cancel()
+            pending.removeValue(forKey:key)?.task.cancel()
         }
         entries = entries.filter { keep.contains($0.key) }
         images = images.filter { keep.contains($0.key) }
@@ -90,22 +90,40 @@ final class ChannelAvatars: ObservableObject {
         return CGImageDestinationFinalize(output) ? result as Data : nil
     }
 
+    // Request the small Twitch rendition for known profile URLs only. Keep the
+    // original URL as the cache identity so existing disk entries stay valid.
+    nonisolated static func smallURL(_ url:URL) -> URL {
+        guard url.scheme == "https", url.host == "static-cdn.jtvnw.net",
+              url.path.hasPrefix("/jtv_user_pictures/"),
+              var parts = URLComponents(url:url,resolvingAgainstBaseURL:false) else { return url }
+        parts.percentEncodedPath = parts.percentEncodedPath.replacingOccurrences(
+            of:#"-(600x600|300x300)(?=\.[^./]+$)"#,with:"-70x70",options:.regularExpression)
+        return parts.url ?? url
+    }
+
     func refresh(_ login:String, url:URL?) {
-        guard retained.contains(login), let url, url.scheme == "https", url.host == "static-cdn.jtvnw.net" else { return }
-        pending[login]?.cancel()
-        pending[login] = nil
+        guard retained.contains(login), let url, url.scheme == "https", url.host == "static-cdn.jtvnw.net",
+              pending[login]?.url != url else { return }
+        pending.removeValue(forKey:login)?.task.cancel()
         guard entries[login]?.url != url else { return }
-        pending[login] = Task { [weak self,download] in
+        let task = Task { [weak self,download] in
             defer { if !Task.isCancelled { self?.pending[login] = nil } }
-            guard let data = try? await download(url), !Task.isCancelled,
-                  let png = await Task.detached(priority:.utility,operation:{ Self.thumbnail(data) }).value,
-                  !Task.isCancelled, let self, retained.contains(login) else { return }
+            let small = Self.smallURL(url)
+            var thumbnail: Data?
+            for source in small == url ? [url] : [small,url] {
+                guard !Task.isCancelled else { return }
+                guard let data = try? await download(source), !Task.isCancelled else { continue }
+                thumbnail = await Task.detached(priority:.utility) { Self.thumbnail(data) }.value
+                if thumbnail != nil { break }
+            }
+            guard let png = thumbnail, !Task.isCancelled, let self, retained.contains(login) else { return }
             let entry = Entry(url:url,png:png)
             guard let photo = Self.image(entry) else { return }
             entries[login] = entry
             images[login] = photo
             if recent.contains(login) { save() }
         }
+        pending[login] = (url,task)
     }
 }
 

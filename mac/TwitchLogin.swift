@@ -5,6 +5,7 @@ import Network
 // A login lives only until the first valid callback, cancellation or timeout.
 @MainActor
 final class TwitchLogin {
+    static let scopes = "user:write:chat user:read:emotes user:read:follows"
     static let redirect = "http://localhost:53682/authorize"
     private static func random() -> String {
         var generator = SystemRandomNumberGenerator()
@@ -24,7 +25,7 @@ final class TwitchLogin {
         var url = URLComponents(string:"https://id.twitch.tv/oauth2/authorize")!
         let challenge = Self.encode(Data(SHA256.hash(data: Data(verifier.utf8))))
         url.queryItems = ["client_id":client,"redirect_uri":Self.redirect,"response_type":"code",
-                          "scope":"user:write:chat","state":state,"code_challenge":challenge,
+                          "scope":Self.scopes,"state":state,"code_challenge":challenge,
                           "code_challenge_method":"S256","force_verify":"true"].map { URLQueryItem(name:$0,value:$1) }
         return url.url!
     }

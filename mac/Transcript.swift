@@ -15,15 +15,52 @@ final class Transcript: NSView {
     private var clickedID: UInt64?
     private var pressed: CGPoint?
     private var hovered: CGRect?
+    private weak var replyHover: Row?
+    private weak var swipeReply: Row?
+    private var swipeOffset: CGFloat = 0
+    private var swipeArmed = false
+    private var returning: (start: Double, offset: CGFloat)?
+    private var replyHot = false
+    private static let replySymbol = NSImage(systemSymbolName:"arrowshape.turn.up.left",accessibilityDescription:"Reply")?
+        .withSymbolConfiguration(.init(paletteColors:[.white]))
+    private var pendingLink: Task<Void,Never>?
+    private var hoveredLink: URL?
+    private var origins = [String:String]()
+    private var lookup = Set<String>()
     private var rows: [Row] = []
+    // Anchor the pattern to retained messages, independent of scrolling and wrapping.
+    private var shadeFirst = false
+    private func shiftShading(by count:Int) {
+        if rows.isEmpty { shadeFirst = false }
+        else if !count.isMultiple(of:2) { shadeFirst.toggle() }
+    }
+    private func shaded(_ index:Int) -> Bool { index.isMultiple(of:2) == shadeFirst }
     private var byRemote = [String:Row]()
     private var holdingMouse = false
     private var holdingHover = false
-    private var held: Bool { holdingHover || holdingMouse }
+    private var held: Bool { holdingHover || holdingMouse || swipeReply != nil }
     private var deferredLayout = false
 
     private func index(_ row: Row) {
         let m = row.message
+        if !m.sourceRoom.isEmpty {
+            row.sourceName = origins[m.sourceRoom]
+            if row.sourceName == nil, lookup.count < 40, lookup.insert(m.sourceRoom).inserted {
+                let id = m.sourceRoom
+                Task { [weak self] in
+                    let name: String?
+                    if let account = Accounts.shared.selected(self?.controls.senderID) {
+                        name = try? await account.profiles("id=" + id).first?.login
+                    } else {
+                        name = await ChannelInfo.fetch(id,byID:true)?.displayName
+                    }
+                    guard let self, let name else { return }
+                    self.origins[id] = name
+                    for row in self.rows where row.message.sourceRoom == id { row.sourceName = name }
+                    self.setNeedsDisplay(self.visibleRect)
+                }
+            }
+        }
         if !m.parentId.isEmpty { row.parent = byRemote[m.parentId] }
         if !m.remoteId.isEmpty { byRemote[m.remoteId] = row }
     }
@@ -74,6 +111,7 @@ final class Transcript: NSView {
         }
         guard !recovered.isEmpty else { return }
         let position = rows.firstIndex { $0.message.id >= base } ?? rows.count
+        shiftShading(by:recovered.count)
         rows.insert(contentsOf:recovered,at:position)
         rebuildIndex()
         var y: CGFloat = 0
@@ -134,6 +172,7 @@ final class Transcript: NSView {
         height += last.height - last.contentHeight
         let anchor = visibleRect.minY + height
         for row in rows { row.y += height }
+        shiftShading(by:older.count)
         rows.insert(contentsOf: older, at: 0)
         rebuildIndex()
         controls.hasMessages = true
@@ -275,7 +314,13 @@ final class Transcript: NSView {
     private func animate(_ now: Double) {
         let reduce = !Preferences.shared.animate || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         var current: [EmoteKey: CGImage] = [:]
-        var needsTicks = false
+        if let returning {
+            let t = min(1,max(0,(now - returning.start) / 0.16))
+            swipeOffset = returning.offset * pow(1 - t,3)
+            if let row = swipeReply { redrawSwipe(row) }
+            if t >= 1 || swipeReply == nil { resetSwipe() }
+        }
+        var needsTicks = returning != nil
         var visited = Set<EmoteKey>()
         for row in visibleRows(visibleRect) {
             for slot in row.slots {
@@ -287,7 +332,7 @@ final class Transcript: NSView {
                     } else if Emotes.shared.shouldWait(key, now: now) { needsTicks = true }
                 }
                 if current[key] !== frames[key] {
-                    setNeedsDisplay(slot.rect.offsetBy(dx: 0, dy: row.y))
+                    setNeedsDisplay(slot.rect.offsetBy(dx: row === swipeReply ? swipeOffset : 0, dy: row.y))
                     frameChanges += 1
                 }
             }
@@ -343,6 +388,7 @@ final class Transcript: NSView {
                 let count = rows.count
                 rows.removeAll { matches($0.message) }
                 guard count != rows.count else { continue }
+                shiftShading(by:count - rows.count)
                 rebuildIndex()
                 NotificationCenter.default.post(name: .historyPruned, object: self)
                 if let last = rows.prefix(while: { $0.historical }).last { last.endsHistory = true }
@@ -371,7 +417,26 @@ final class Transcript: NSView {
         return rows[low..<end]
     }
 
-    private var bottom: CGFloat { rows.last.map { $0.y + $0.height } ?? 0 }
+    // The floating composer covers the viewport, not the message coordinate space.
+    private var composerInset: CGFloat = 0
+    private var contentEnd: CGFloat { rows.last.map { $0.y + $0.height } ?? 0 }
+    private var bottom: CGFloat { contentEnd + composerInset }
+
+    func setComposerInset(_ height: CGFloat) {
+        guard height != composerInset else { return }
+        composerInset = height
+        updateFrame(anchor:visibleRect.minY)
+    }
+
+    private func updateTopEdge() {
+        let earlier = visibleRect.minY > 1
+        if earlier != controls.hasEarlierRows {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.controls.hasEarlierRows != earlier, (self.visibleRect.minY > 1) == earlier else { return }
+                self.controls.hasEarlierRows = earlier
+            }
+        }
+    }
 
     func append(_ count: Int) {
         let batch = replay(start: nextID, count: UInt32(count))
@@ -387,7 +452,7 @@ final class Transcript: NSView {
             if !message.remoteId.isEmpty && byRemote[message.remoteId] != nil { continue }
             let row = Row(message, width: viewport.width, catalog: catalog)
             index(row)
-            row.y = bottom
+            row.y = contentEnd
             rows.append(row)
         }
         // Amortize coordinate changes across a chunk of evictions.
@@ -396,6 +461,7 @@ final class Transcript: NSView {
             removed = rows[drop].y
             let evicted = Set(rows.prefix(drop).map { $0.message.remoteId })
             rows.removeFirst(drop)
+            shiftShading(by:drop)
             for key in evicted { byRemote.removeValue(forKey:key) }
             if let reply = controls.reply, evicted.contains(reply.remoteId) { controls.reply = nil }
             Mentions.shared.discard(controls.channel) { evicted.contains($0.remoteId) }
@@ -439,6 +505,7 @@ final class Transcript: NSView {
         let end = max(0, bottom - viewport.height)
         let y = controls.following && !held ? end : min(end, max(0, anchor))
         if visibleRect.minY != y { clearHover(); scroll(NSPoint(x: 0, y: y)) }
+        updateTopEdge()
         setNeedsDisplay(visibleRect)
         refreshPointer()
     }
@@ -450,6 +517,7 @@ final class Transcript: NSView {
               (!controls.active && Self.testing) || window?.occlusionState.contains(.visible) == true else { return }
         if controls.channel != nil && link == nil { syncClock() }
         clearHover()
+        updateTopEdge()
         let following = visibleRect.maxY >= bottom - 1
         if following != controls.following { controls.following = following }
         refreshPointer()
@@ -491,6 +559,7 @@ final class Transcript: NSView {
     }
 
     @objc private func refreshPreferences(_ note: Notification) {
+        if note.object as? String == "alternatingBackgrounds" { needsDisplay = true; return }
         if note.object as? String == "historyEnabled" {
             if Preferences.shared.historyEnabled { loadHistory() } else { cancelHistory() }
             return
@@ -502,7 +571,9 @@ final class Transcript: NSView {
             let rules = Preferences.shared.rules
             let anchor = visibleRows(visibleRect).first(where: { !rules.hides($0.message) })
             let offset = visibleRect.minY - (anchor?.y ?? 0)
+            let count = rows.count
             rows.removeAll { rules.hides($0.message) }
+            shiftShading(by:count - rows.count)
             pending.removeAll { if case .message(let m) = $0 { return rules.hides(m) }; return false }
             Mentions.shared.discard(controls.channel)
             rebuildIndex()
@@ -513,7 +584,7 @@ final class Transcript: NSView {
             if let anchor { updateFrame(anchor:anchor.y + offset) }
             return
         }
-        if let key = note.object as? String, ["scalePercent","badges","minimal","fontSize","spacing","timestamps"].contains(key) {
+        if let key = note.object as? String, ["scalePercent","badges","minimal","fontFamily","fontSize","spacing","timestamps"].contains(key) {
             apply(catalog)
         } else { animate(CACurrentMediaTime()); syncClock() }
     }
@@ -534,11 +605,121 @@ final class Transcript: NSView {
         return (row, row.offset(local), row.slots.last { $0.rect.contains(local) })
     }
 
+    private func replyRect(_ row: Row) -> CGRect {
+        let height = min(26,row.contentHeight - row.replyHeight)
+        return CGRect(x:bounds.width-37,y:row.y + row.replyHeight,width:26,height:height)
+    }
+
+    private func canReply(_ row:Row) -> Bool {
+        controls.active && !Preferences.shared.minimal && !row.message.remoteId.isEmpty &&
+        controls.channel != nil && Accounts.shared.selected(controls.senderID) != nil && row.message.sourceRoom.isEmpty
+    }
+
+    func replyTarget(at point:CGPoint) -> Row? {
+        guard ownsPointer(point), let row = hit(point)?.0, canReply(row) else { return nil }
+        return row
+    }
+
+    private func redrawSwipe(_ row:Row) {
+        setNeedsDisplay(CGRect(x:0,y:row.y,width:bounds.width,height:row.contentHeight))
+    }
+
+    private func resetSwipe() {
+        if let row = swipeReply { redrawSwipe(row) }
+        swipeReply = nil
+        swipeOffset = 0
+        swipeArmed = false
+        returning = nil
+        resumeReading()
+    }
+
+    func updateSwipeReply(_ row:Row,_ gesture:ReplySwipe) {
+        guard canReply(row), byRemote[row.message.remoteId] === row else {
+            resetSwipe()
+            return
+        }
+        if swipeReply !== row {
+            if let old = swipeReply { redrawSwipe(old) }
+            clearHover()
+            swipeReply = row
+        }
+        returning = nil
+        swipeOffset = gesture.reveal
+        swipeArmed = gesture.ready
+        redrawSwipe(row)
+    }
+
+    func endSwipeReply(commit:Bool) {
+        guard let row = swipeReply else { return }
+        if commit && swipeArmed && canReply(row) && byRemote[row.message.remoteId] === row {
+            composeReply(row.message.remoteId)
+        }
+        if swipeOffset < 1 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !controls.active {
+            resetSwipe()
+        } else {
+            returning = (CACurrentMediaTime(),swipeOffset)
+            syncClock()
+        }
+    }
+
+    private func hoverReply(_ row:Row?,at point:CGPoint) {
+        guard let row, swipeReply == nil, point.x >= bounds.width - 64, canReply(row) else {
+            setReplyHover(nil)
+            return
+        }
+        setReplyHover(row,hot:replyRect(row).contains(point))
+    }
+
+    private func setReplyHover(_ row: Row?, hot:Bool = false) {
+        guard replyHover !== row || replyHot != hot else { return }
+        replyHot = hot
+        if let old = replyHover { setNeedsDisplay(replyRect(old)) }
+        replyHover = row
+        if let row { setNeedsDisplay(replyRect(row)) }
+    }
+
+    private func updateLink(_ url: URL?, at point: CGPoint) {
+        guard hoveredLink != url else { return }
+        pendingLink?.cancel()
+        hoveredLink = url
+        guard let url, Preferences.shared.videoHover, LinkCard.supported(url) else { return }
+        pendingLink = Task { [weak self] in
+            do { try await Task.sleep(for:.milliseconds(550)) } catch { return }
+            guard let self, self.controls.active, self.window?.isKeyWindow == true, self.preview?.isShown != true,
+                  let (row,_,_) = self.hit(point),
+                  row.interactiveText(at:CGPoint(x:point.x,y:point.y-row.y)).link == url else { return }
+            self.presentLink(url,at:point)
+        }
+    }
+
+    private func presentLink(_ url: URL, at point: CGPoint) {
+        guard let scroll = enclosingScrollView else { return }
+        closeCard()
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.contentViewController = NSHostingController(rootView:LinkCard(url:url))
+        preview = pop
+        pop.show(relativeTo:NSRect(origin:convert(point,to:scroll),size:CGSize(width:1,height:1)),of:scroll,preferredEdge:.maxY)
+    }
+
     private func clearHover() {
+        setReplyHover(nil)
+        updateLink(nil,at:.zero)
+        clearTooltip()
+    }
+
+    private func clearTooltip() {
         if hovered != nil { removeAllToolTips(); hovered = nil }
     }
 
+    // AppKit still sends tracking events beneath SwiftUI's floating controls.
+    private func ownsPointer(_ point: CGPoint) -> Bool {
+        let visible = visibleRect
+        return visible.contains(point) && point.y < visible.maxY - composerInset
+    }
+
     override func mouseEntered(with event: NSEvent) {
+        guard ownsPointer(convert(event.locationInWindow,from:nil)) else { return }
         holdingHover = Preferences.shared.pauseHover
         cursorUpdate(with:event)
     }
@@ -551,9 +732,10 @@ final class Transcript: NSView {
 
     private func cursor(at point: CGPoint) -> NSCursor {
         guard let (row,_,slot) = hit(point) else { return .arrow }
+        if replyHover === row && replyRect(row).contains(point) { return .pointingHand }
         if slot != nil { return Preferences.shared.click ? .pointingHand : .arrow }
         let local = CGPoint(x:point.x,y:point.y-row.y)
-        if local.y < row.replyHeight { return .pointingHand }
+        if row.hasParent && local.y < 18 { return .pointingHand }
         let target = row.interactiveText(at:local)
         return target.person != nil || target.link != nil ? .pointingHand : .arrow
     }
@@ -564,24 +746,40 @@ final class Transcript: NSView {
               let content = window.contentView, preview?.isShown != true else { return }
         let location = window.mouseLocationOutsideOfEventStream
         let point = convert(location,from:nil)
-        guard visibleRect.contains(point),
+        guard ownsPointer(point),
               content.hitTest(content.superview?.convert(location,from:nil) ?? location) === self else { return }
+        hoverReply(hit(point)?.0,at:point)
         let desired = cursor(at:point)
         if NSCursor.current !== desired { desired.set() }
     }
 
     override func cursorUpdate(with event: NSEvent) {
         guard controls.active else { return }
-        cursor(at:convert(event.locationInWindow,from:nil)).set()
+        let point = convert(event.locationInWindow,from:nil)
+        guard ownsPointer(point) else { return }
+        cursor(at:point).set()
     }
 
     override func mouseMoved(with event: NSEvent) {
         guard controls.active else { return }
         let p = convert(event.locationInWindow, from: nil)
+        guard ownsPointer(p) else {
+            let wasHolding = holdingHover
+            holdingHover = false
+            clearHover()
+            if wasHolding { resumeReading() }
+            return
+        }
+        holdingHover = Preferences.shared.pauseHover
+        guard let (row, _, slot) = hit(p) else { clearHover(); NSCursor.arrow.set(); return }
+        hoverReply(row,at:p)
+        let hot = replyHot
         cursor(at:p).set()
+        if hot { clearTooltip(); updateLink(nil,at:.zero); return }
+        let url = row.links.isEmpty ? nil : row.interactiveText(at:CGPoint(x:p.x,y:p.y-row.y)).link
+        updateLink(url,at:p)
         if hovered?.contains(p) == true { return }
-        clearHover()
-        guard let (row, _, slot) = hit(p) else { return }
+        clearTooltip()
         if let slot {
 
             if Preferences.shared.hover {
@@ -594,7 +792,7 @@ final class Transcript: NSView {
 
     @objc(view:stringForToolTip:point:userData:) func tooltip(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag,
                        point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
-        guard let slot = hit(point)?.2 else { return "" }
+        guard ownsPointer(point), let slot = hit(point)?.2 else { return "" }
         return slot.name + "  ·  " + slot.key.provider
     }
 
@@ -603,6 +801,7 @@ final class Transcript: NSView {
             window?.performDrag(with: event)
             return
         }
+        if swipeReply != nil { resetSwipe(); return }
         holdingMouse = true
         window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
@@ -630,7 +829,7 @@ final class Transcript: NSView {
         pressed = nil
         autoscroll(with: event)
         var p = convert(event.locationInWindow, from: nil)
-        p.y = min(max(0,p.y), max(0,bottom-1))
+        p.y = min(max(0,p.y), max(0,contentEnd-1))
         if let (row, i, _) = hit(p) {
             selectionEnd = (row.message.id,i)
             setNeedsDisplay(visibleRect)
@@ -640,7 +839,9 @@ final class Transcript: NSView {
     override func mouseUp(with event: NSEvent) {
         defer { pressed = nil; holdingMouse = false; resumeReading(); refreshPointer() }
         guard let p = pressed, event.clickCount == 1, let (row,_,slot) = hit(p), clickedID == row.message.id else { return }
-        if p.y - row.y < row.replyHeight {
+        if row === replyHover && replyRect(row).contains(p) {
+            composeReply(row.message.remoteId)
+        } else if row.hasParent && p.y - row.y < 18 {
             showThread(row, at:p)
         } else if let slot, Preferences.shared.click {
             showPreview(slot, row: row)
@@ -704,7 +905,7 @@ final class Transcript: NSView {
     func reveal(_ id: UInt64) {
         closeCard()
         guard let row = rows.first(where: { $0.message.id == id }) else { return }
-        let y = max(0, min(bottom-viewport.height, row.y - viewport.height * 0.35))
+        let y = max(0, min(bottom-viewport.height, row.y - max(0,viewport.height-composerInset) * 0.35))
         scroll(NSPoint(x:0,y:y))
         scrolled()
         spotlight = id
@@ -815,10 +1016,22 @@ final class Transcript: NSView {
         }
         if selected(row) != nil { menu.addItem(withTitle: "Copy selection", action: #selector(copy(_:)), keyEquivalent: "c").target = self }
         if let slot { item("Copy " + slot.name + " · " + slot.key.provider, slot.name) }
-        if let link = row.interactiveText(at:CGPoint(x:point.x,y:point.y-row.y)).link { item("Copy link", link.absoluteString) }
+        if let link = row.interactiveText(at:CGPoint(x:point.x,y:point.y-row.y)).link {
+            item("Copy link",link.absoluteString)
+            if link.scheme == "https", link.user == nil, link.password == nil {
+                let action = menu.addItem(withTitle:"Preview Link",action:#selector(previewLink(_:)),keyEquivalent:"")
+                action.target = self
+                action.representedObject = link
+            }
+        }
         item("Copy message", row.message.body)
         item("Copy username", row.message.author)
         return menu
+    }
+
+    @objc private func previewLink(_ item:NSMenuItem) {
+        guard let url = item.representedObject as? URL else { return }
+        presentLink(url,at:CGPoint(x:visibleRect.midX,y:visibleRect.midY))
     }
 
     @objc private func openThread(_ item: NSMenuItem) {
@@ -847,20 +1060,56 @@ final class Transcript: NSView {
         if let text = item.representedObject as? String { copyString(text) }
     }
 
+    private func drawReplyArrow(in box:CGRect,size:CGFloat,opacity:CGFloat) {
+        guard let symbol = Self.replySymbol else { return }
+        let scale = size / max(symbol.size.width,symbol.size.height)
+        let w = symbol.size.width * scale, h = symbol.size.height * scale
+        symbol.draw(in:CGRect(x:box.midX-w/2,y:box.midY-h/2,width:w,height:h),
+                    from:.zero,operation:.sourceOver,fraction:opacity,respectFlipped:true,hints:nil)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         Self.background.setFill()
         dirtyRect.fill()
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let login = controls.watchedLogin
-        for row in visibleRows(dirtyRect) where needsToDraw(NSRect(x: 0, y: row.y, width: bounds.width, height: row.height)) {
+        let alternate = Preferences.shared.alternatingBackgrounds
+        for index in visibleRows(dirtyRect).indices {
+            let row = rows[index]
+            let rect = NSRect(x:0,y:row.y,width:bounds.width,height:row.height)
+            guard needsToDraw(rect) else { continue }
             if spotlight == row.message.id || row.highlighted || row.mentions.contains(where: { $0.login == login }) {
                 let accent = spotlight == row.message.id ? NSColor.systemYellow : NSColor.systemTeal
                 accent.withAlphaComponent(0.12).setFill()
                 NSRect(x:0,y:row.y,width:bounds.width,height:row.height).fill()
                 accent.setFill()
                 NSRect(x:0,y:row.y,width:3,height:row.height).fill()
+            } else if alternate && shaded(index) {
+                NSColor.white.withAlphaComponent(0.035).setFill()
+                NSRect(x:0,y:row.y,width:bounds.width,height:row.contentHeight).fill()
+            }
+            let sliding = row === swipeReply && swipeOffset > 0
+            if sliding {
+                context.saveGState()
+                let strip = CGRect(x:0,y:row.y,width:swipeOffset,height:row.contentHeight)
+                context.clip(to:strip)
+                (swipeArmed ? NSColor.controlAccentColor : NSColor.white.withAlphaComponent(0.10)).setFill()
+                strip.fill()
+                drawReplyArrow(in:strip,size:16,opacity:swipeArmed ? 1 : 0.75)
+                context.restoreGState()
+                context.saveGState()
+                context.clip(to:rect)
+                context.translateBy(x:swipeOffset.rounded(),y:0)
             }
             row.draw(context, frames: frames, selection: selected(row))
+            if sliding { context.restoreGState() }
+            if row === replyHover && !sliding {
+                let box = replyRect(row)
+                let circle = CGRect(x:box.midX-10,y:box.midY-10,width:20,height:20)
+                NSColor(white:replyHot ? 0.24 : 0.12,alpha:0.96).setFill()
+                NSBezierPath(ovalIn:circle).fill()
+                drawReplyArrow(in:box,size:13,opacity:replyHot ? 1 : 0.68)
+            }
             if row.endsHistory {
                 let y = row.y + row.contentHeight + 12
                 let label = "Joined chat" as NSString
@@ -931,6 +1180,19 @@ extension Transcript {
         }
         print("Bottom:", bottom, "visible:", visibleRect, "following:", controls.following, "viewport:", viewport)
         check(abs(visibleRect.maxY - bottom) < 1, "following bottom")
+        let tint = shaded(1)
+        shiftShading(by:3)
+        check(shaded(4) == tint && shaded(5) != tint,"odd history prepend preserves alternating message backgrounds")
+        shiftShading(by:3)
+        let lastEdge = contentEnd
+        setComposerInset(54)
+        check(abs(visibleRect.maxY - lastEdge - 54) < 1, "newest message clears the floating composer")
+        let icon = CGPoint(x:visibleRect.maxX - 80,y:visibleRect.maxY - 27)
+        check(!ownsPointer(icon) && ownsPointer(CGPoint(x:icon.x,y:lastEdge - 1)), "composer owns its cursor while transcript retains the row above")
+        setComposerInset(220)
+        check(abs(visibleRect.maxY - lastEdge - 220) < 1, "suggestions expand clearance without moving row coordinates")
+        setComposerInset(0)
+        check(ownsPointer(CGPoint(x:visibleRect.midX,y:visibleRect.maxY - 27)), "collapsing composer restores transcript pointer tracking")
         if let bitmap = bitmapImageRepForCachingDisplay(in: visibleRect) {
             cacheDisplay(in: visibleRect, to: bitmap)
             try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: ".build/transcript.png"))
@@ -938,6 +1200,9 @@ extension Transcript {
         scroll(NSPoint(x: 0, y: bottom - viewport.height - 200))
         guard let readingAnchor = visibleRows(visibleRect).first else { check(false,"visible reading anchor"); return }
         let readingOffset = visibleRect.minY - readingAnchor.y
+        setComposerInset(54)
+        check(abs(visibleRect.minY - readingAnchor.y - readingOffset) < 1, "composer transition preserves reading anchor")
+        setComposerInset(0)
         append(20)
         check(!controls.following && abs(visibleRect.minY - readingAnchor.y - readingOffset) < 1, "incoming batch preserves reading position")
         jump()
@@ -968,6 +1233,21 @@ extension Transcript {
         holdingHover = false
         resumeReading()
         check(abs(visibleRect.maxY - bottom) < 1, "hover release resumes following")
+        var swipe = ReplySwipe()
+        swipe.move(30,2)
+        check(swipe.reveal > 0 && !swipe.ready,"short swipe reveals without starting reply")
+        let partial = swipe.reveal
+        swipe.move(50,3)
+        check(swipe.reveal > partial && swipe.reveal < 70,"reply reveal follows fingers with resistance")
+        check(swipe.ready,"deliberate right swipe arms a reply")
+        swipe.move(-25,0)
+        check(!swipe.ready,"reversing before release disarms reply")
+        swipe.move(-100,0)
+        check(swipe.reveal == 0 && !swipe.ready,"reverse drag closes reveal")
+        swipe = ReplySwipe()
+        swipe.move(1,12)
+        swipe.move(200,0)
+        check(!swipe.ready,"vertical scroll cannot arm a reply")
         var recall = InputRecall()
         recall.sent("first")
         recall.sent("second")
@@ -977,12 +1257,36 @@ extension Transcript {
         let rules = ReadingRules(["@"+example.login,"filtered","NOVA","Guest"])
         check(rules.hides(example) && rules.highlights(example.body) && rules.watch == "guest", "ignore, highlight and guest rules")
         check(ReadingRules(["","ALPHACRASH"]).hides(example), "phrase filter is case insensitive")
+        let originalFamily = Preferences.shared.fontFamily
+        Preferences.shared.fontFamily = "Menlo"
+        check(Preferences.shared.chatFont(ofSize:15).familyName == "Menlo" &&
+              Row(example,width:300).mentions.count == 2, "custom chat font preserves mention layout")
+        Preferences.shared.fontFamily = originalFamily
         let sampleRow = Row(example,width:300)
         check(sampleRow.mentions.map(\.login) == ["alphacrash_", "nova"], "punctuated mentions exclude email and URL")
         check(participants("MiS").map(\.login) == ["miso"], "recent sender suggestions")
         let sampleTab = Controls()
         sampleTab.transcript = self
         sampleTab.catalog.words = ["KEKW":.cat,"KEKWait":.dance]
+        let wrapping = DraftEditor()
+        let draftScroll = DraftField.makeScroll(editor:wrapping,tab:sampleTab)
+        if let input = wrapping.field {
+            wrapping.replace("short message")
+            let single = input.measureDraft()
+            wrapping.replace(String(repeating:"word ",count:8))
+            let double = input.measureDraft()
+            check(single == 24 && double > single && input.wraps,"composer grows on wrapping")
+            wrapping.replace(String(repeating:"word ",count:90))
+            let maximum = input.measureDraft()
+            check(maximum > double && maximum < 100 && input.frame.height > maximum,"long draft scrolls after four lines")
+            draftScroll.setFrameSize(NSSize(width:125,height:maximum))
+            draftScroll.layoutSubtreeIfNeeded()
+            wrapping.replace("@averylongtwitchusername KEKW hello 👋")
+            let mixed = input.measureDraft()
+            check(mixed > single && wrapping.text == "@averylongtwitchusername KEKW hello 👋","narrow composer retains full mention and emote codes")
+            wrapping.replace("")
+            check(input.measureDraft() == single && !input.wraps,"clearing a draft collapses the composer")
+        } else { check(false,"draft field installed") }
         let editor = DraftEditor()
         let field = DraftTextView(usingTextLayoutManager:false)
         field.isRichText = true
@@ -1119,7 +1423,8 @@ extension Transcript {
         let suffix = Preferences.shared.minimal ? "minimal" : "standard"
         let testTab = Controls(channel:"testinbox" + suffix)
         testTab.active = false
-        let lifecycle = Tabs()
+        let lifecycle = Tabs(replay:false)
+        check(lifecycle.welcoming && lifecycle.headerTabs.isEmpty,"normal workspace starts without a replay tab")
         lifecycle.open("secondroom" + suffix)
         let second = lifecycle.current
         lifecycle.all.append(testTab)
@@ -1147,7 +1452,7 @@ extension Transcript {
         lifecycle.sleepChanged(true)
         check(!testTab.active && !second.active && second.status == "Sleeping", "sleep suspends split and guest connection")
         lifecycle.sleepChanged(false)
-        check(testTab.active && second.active && !lifecycle.all[0].active, "wake restores only visible panes")
+        check(testTab.active && second.active && lifecycle.all.count == 2, "wake restores only visible panes")
         lifecycle.open("thirdroom")
         let third = lifecycle.current
         check(lifecycle.split == nil && lifecycle.headerTabs.count == 2 && lifecycle.companion(second) === testTab, "switching tabs preserves the split")
@@ -1162,7 +1467,9 @@ extension Transcript {
         lifecycle.closeCurrentChat()
         check(lifecycle.current === second && lifecycle.split == nil && !lifecycle.all.contains(where: { $0 === third }), "close targets focused secondary pane")
         lifecycle.closeCurrentChat()
-        check(lifecycle.current.channel == nil && lifecycle.all.count == 1, "closing last chat leaves replay open")
+        check(lifecycle.welcoming && lifecycle.all.isEmpty && lifecycle.split == nil, "closing last chat shows empty state")
+        lifecycle.open("nextroom",secondary:true)
+        check(lifecycle.current.channel == "nextroom" && lifecycle.split == nil && lifecycle.headerTabs.count == 1,"opening from empty starts a single channel")
         for width in [92,180,310,560,900] {
             for i in 0..<15 {
                 let layout = TabSizing(space:CGFloat(width),count:15,selected:i)
@@ -1176,6 +1483,26 @@ extension Transcript {
         check(inbox.hasUnread(testTab.channel), "hidden chat receives unread mention")
         inbox.discard(testTab.channel) { $0.remoteId == "child" }
         check(inbox.items.isEmpty, "removed message leaves mentions inbox")
+        var direct = child
+        direct.parentLogin = "nova"
+        direct.body = "great idea"
+        inbox.receive(direct,in:testTab,overrideLogin:"nova")
+        check(inbox.hasUnread(testTab.channel),"direct replies without an @ enter the inbox")
+        var modes = RoomModes()
+        check(!modes.restricted && RoomModes(followers:0).restricted && RoomModes(followers:10).followRequirement.contains("10"),"chat restrictions distinguish open, follow and timed follow modes")
+        modes.apply("slow=15;followers-only=10;subs-only=1;emote-only=1")
+        check(modes.headerSymbol == "lock" && modes.requirements.count == 4 && modes.requirements.contains(modes.followRequirement),"one header indicator covers simultaneous restrictions and follow time")
+        check(RoomModes().headerSymbol == nil && RoomModes(slow:15).headerSymbol == "timer","open rooms stay clear and slow mode has a timer")
+        modes.apply("subs-only=0;followers-only=-1")
+        check(modes.headerSymbol == "face.smiling" && modes.requirements.count == 2, "header tracks live rule changes")
+        check(modes.slow == 15 && modes.emotes && !modes.subscribers && modes.followers == -1,"partial ROOMSTATE updates preserve unchanged restrictions")
+        direct.sourceRoom = "42"
+        direct.activity = "Cheered 5 bits"
+        direct.body = "Hi @nova"
+        let shared = Row(direct,width:235)
+        check(shared.replyHeight == 34 && shared.mentions.first?.login == "nova","compact shared chat attribution preserves replies and mentions")
+        check(LinkCard.supported(URL(string:"https://clips.twitch.tv/Example")!) &&
+              !LinkCard.supported(URL(string:"https://twitch.tv.example.org/watch")!), "automatic preview host boundary")
         Task {
             present(card,at:CGPoint(x:visibleRect.midX,y:visibleRect.midY))
             try? await Task.sleep(for:.milliseconds(450))

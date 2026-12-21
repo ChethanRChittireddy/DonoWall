@@ -9,9 +9,11 @@ final class Tabs: ObservableObject {
         var id: String { rawValue }
     }
     @Published var sheet: Sheet?
-    @Published var all = [Controls()]
+    @Published var all = [Controls]()
     @Published var index = 0
-    var current: Controls { all[index] }
+    // Empty windows have no transcript, socket or tab in the switcher.
+    private lazy var emptySelection = Controls()
+    var current: Controls { all.indices.contains(index) ? all[index] : emptySelection }
     weak var focusedPane: Controls?
 
     func closeCurrentChat() {
@@ -28,7 +30,7 @@ final class Tabs: ObservableObject {
         return value.range(of: "^[a-z0-9_]{1,25}$", options: .regularExpression) == nil ? nil : value
     }
 
-    @Published private(set) var welcoming = false
+    var welcoming: Bool { all.isEmpty }
     private var sleeping = false
     func sleepChanged(_ asleep: Bool) {
         guard asleep != sleeping else { return }
@@ -65,14 +67,17 @@ final class Tabs: ObservableObject {
     private let defaults = UserDefaults.standard
     private let testing = CommandLine.arguments.contains("--smoke-test")
 
-    init() {
-        if !testing {
-            welcoming = defaults.object(forKey:"openChannels") == nil
+    init(replay:Bool = CommandLine.arguments.contains("--smoke-test")) {
+        if testing {
+            if replay { all.append(Controls()) }
+        } else {
             recent = defaults.stringArray(forKey: "recentChannels") ?? []
             for name in defaults.stringArray(forKey: "openChannels") ?? [] {
                 if let channel = Self.login(name) { all.append(Controls(channel: channel)) }
             }
-            index = min(all.count-1, max(0, defaults.integer(forKey: "currentTab")))
+            // Previous builds stored a tab offset including Replay at position zero.
+            let legacy = min(all.count, max(1,defaults.integer(forKey:"currentTab")))
+            index = all.firstIndex { $0.channel == defaults.string(forKey:"selectedChannel") } ?? max(0,legacy-1)
             let saved = defaults.dictionary(forKey:"chatPairs") as? [String:String]
                 ?? defaults.string(forKey:"splitTitle").map { [current.title:$0] } ?? [:]
             var used = Set<UUID>()
@@ -93,11 +98,12 @@ final class Tabs: ObservableObject {
             let active = !sleeping && !welcoming && (tab === current || tab === split)
             if tab.active != active { tab.active = active }
         }
-        guard !testing, !welcoming else { return }
+        guard !testing else { return }
         let open = all.compactMap(\.channel)
         ChannelAvatars.shared.retain(recent:recent,open:open)
         defaults.set(open, forKey: "openChannels")
-        defaults.set(index, forKey: "currentTab")
+        defaults.set(current.channel,forKey:"selectedChannel")
+        defaults.removeObject(forKey:"currentTab")
         var saved = [String:String]()
         for tab in all { saved[tab.title] = companion(tab)?.title }
         defaults.set(saved,forKey:"chatPairs")
@@ -112,7 +118,6 @@ final class Tabs: ObservableObject {
 
     func select(_ tab: Controls) {
         guard let next = all.firstIndex(where: { $0 === tab }) else { return }
-        welcoming = false
         focusedPane = tab
         if let first = all.first(where:{ pairs[$0.id] === tab }) {
             pairs[first.id] = nil
@@ -133,7 +138,7 @@ final class Tabs: ObservableObject {
     }
 
     func display(_ tab: Controls, secondary: Bool) {
-        if welcoming { select(tab) }
+        if all.count == 1 { select(tab) }
         else if secondary && tab !== current { pin(tab) }
         else if secondary, let second = split { select(second) }
         else { select(tab) }
@@ -150,7 +155,7 @@ final class Tabs: ObservableObject {
 
     func close(_ tab: Controls) {
         guard tab.channel != nil else { return }
-        let next = current === tab ? (split ?? groups.last(where: { $0 !== tab && $0.channel != nil }) ?? all[0]) : current
+        let next = current === tab ? (split ?? groups.last(where: { $0 !== tab })) : current
         tab.active = false
         Mentions.shared.discard(tab.channel)
         tab.guest.stop()
@@ -158,8 +163,60 @@ final class Tabs: ObservableObject {
         detach(tab)
         index = 0
         all.removeAll { $0 === tab }
-        select(next)
+        if let next { select(next) }
+        else {
+            focusedPane = nil
+            update()
+        }
     }
+}
+
+// AppKit can reposition the standard buttons independently of SwiftUI layout.
+// Only the actual primary header supplies a centerline, including in split view.
+struct WindowButtonGuide: NSViewRepresentable {
+    var leading: CGFloat? = nil
+
+    final class Guide: NSView {
+        var leading: CGFloat?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            for name in [NSWindow.didUpdateNotification, NSWindow.didResizeNotification,
+                         NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                         NSWindow.didExitFullScreenNotification] {
+                center.removeObserver(self,name:name,object:nil)
+                if let window {
+                    center.addObserver(self,selector:#selector(align),name:name,object:window)
+                }
+            }
+            DispatchQueue.main.async { [weak self] in self?.align() }
+        }
+
+        override func layout() {
+            super.layout()
+            align()
+        }
+
+        @objc func align() {
+            guard let window, window.isVisible, !window.styleMask.contains(.fullScreen),
+                  bounds.height > 0, let close = window.standardWindowButton(.closeButton),
+                  !close.isHidden else { return }
+            let y = convert(bounds,to:nil).midY
+            let current = close.convert(close.bounds,to:nil)
+            let dx = leading.map { $0 - current.midX } ?? 0
+            guard abs(current.midY - y) > 0.25 || abs(dx) > 0.25 else { return }
+            for kind in [NSWindow.ButtonType.closeButton,.miniaturizeButton,.zoomButton] {
+                guard let button = window.standardWindowButton(kind), let parent = button.superview else { continue }
+                let x = button.convert(button.bounds,to:nil).midX + dx
+                let target = parent.convert(NSPoint(x:x,y:y),from:nil)
+                button.setFrameOrigin(NSPoint(x:target.x-button.frame.width/2,y:target.y-button.frame.height/2))
+            }
+        }
+    }
+    func makeNSView(context:Context) -> Guide { Guide() }
+    func updateNSView(_ view:Guide,context:Context) { view.leading = leading }
 }
 
 private struct WindowControls: NSViewRepresentable {
@@ -174,12 +231,7 @@ private struct WindowControls: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-            NotificationCenter.default.removeObserver(self,name:NSWindow.didResizeNotification,object:nil)
-            NotificationCenter.default.removeObserver(self,name:NSWindow.didExitFullScreenNotification,object:nil)
-            guard let window else { return }
-            for name in [NSWindow.didResizeNotification,NSWindow.didExitFullScreenNotification] {
-                NotificationCenter.default.addObserver(self,selector:#selector(scheduleAlignment),name:name,object:window)
-            }
+            guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.keyDown]) { [weak self] event in
                 guard let self, let window = self.window, event.window === window,
                       window.attachedSheet == nil, let tabs = self.tabs, tabs.sheet == nil else { return event }
@@ -197,24 +249,6 @@ private struct WindowControls: NSViewRepresentable {
             }
             apply()
         }
-        @objc private func scheduleAlignment() {
-            // AppKit lays out the title bar separately from the SwiftUI header.
-            DispatchQueue.main.async { [weak self] in self?.alignButtons() }
-        }
-
-        private func alignButtons() {
-            guard !minimal, tabs?.welcoming == false, let window,
-                  !window.styleMask.contains(.fullScreen), let content = window.contentView else { return }
-            let center = content.convert(content.bounds,to:nil).maxY - ChannelIdentity.height/2
-            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                guard let button = window.standardWindowButton(kind), let parent = button.superview else { continue }
-                let y = parent.convert(NSPoint(x:0,y:center),from:nil).y - button.frame.height/2
-                if abs(button.frame.minY-y) > 0.01 {
-                    button.setFrameOrigin(NSPoint(x:button.frame.minX,y:y))
-                }
-            }
-        }
-
         func apply() {
             guard let window else { return }
             if !CommandLine.arguments.contains("--smoke-test") {
@@ -225,7 +259,6 @@ private struct WindowControls: NSViewRepresentable {
             for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 window.standardWindowButton(button)?.isHidden = minimal
             }
-            scheduleAlignment()
         }
     }
     func makeNSView(context: Context) -> Host { Host() }
@@ -242,8 +275,13 @@ struct Workspace: View {
     @ObservedObject var tabs: Tabs
     var body: some View {
         VStack(spacing: 0) {
-            if tabs.welcoming { Welcome(tabs:tabs) } else { panes }
+            if tabs.welcoming {
+                Welcome(tabs:tabs)
+                    .overlay(alignment:.top) { WindowButtonGuide().frame(height:ChannelIdentity.height) }
+            } else { panes }
         }.frame(minWidth: 300, minHeight: tabs.split == nil ? 320 : 500)
+        .onAppear { ViewerAlerts.shared.tabs = tabs }
+        .task(id:prefs.liveAlerts) { await ViewerAlerts.shared.monitor(prefs.liveAlerts) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in tabs.sleepChanged(true) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in tabs.sleepChanged(false) }
         .background(WindowControls(tabs:tabs,minimal: prefs.minimal && !tabs.welcoming, floating: prefs.floating))
@@ -267,12 +305,13 @@ struct Workspace: View {
                         if visible && !prefs.minimal {
                             ChannelIdentity(tab: tab,tabs: tabs,wide:wide)
                                 .padding(.leading, second ? 0 : 68)
-                            Divider()
+                                .background { if !second { WindowButtonGuide() } }
                         }
                         ChatPane(controls: tab)
                     }
                     .frame(width: max(1,w),height: max(1,h))
                     .overlay(alignment:.leading) { if second && wide { Divider() } }
+                    .overlay(alignment:.top) { if second && !wide { Divider() } }
                     .offset(x: second && wide ? w+1 : 0, y: second && !wide ? h+1 : 0)
                     .opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
                 }
@@ -291,6 +330,13 @@ struct Workspace: View {
 }
 
 struct Palette: View {
+    @ObservedObject private var accounts = Accounts.shared
+    @StateObject private var directory = ChannelDirectory()
+    @LocalState private var browseID: String?
+    private var browser: Account? {
+        guard adding else { return nil }
+        return accounts.selected(browseID ?? tabs.current.senderID) ?? accounts.soleSender
+    }
     @ObservedObject var tabs: Tabs
     @LocalState var adding: Bool
     let secondary: Bool
@@ -309,6 +355,14 @@ struct Palette: View {
             self.name = name; self.symbol = symbol; self.channel = channel; self.hint = hint; self.run = run
         }
     }
+    private func openChannel(_ login:String,secondary:Bool) {
+        tabs.open(login,secondary:secondary)
+        // Search and live follows may already know the photo before stream metadata arrives.
+        if let url = directory.photos[login] {
+            ChannelAvatars.shared.refresh(login,url:url)
+        }
+    }
+
     private var actions: [Action] {
         var choices: [Action] = []
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -318,22 +372,40 @@ struct Palette: View {
             let hint = tab === tabs.current ? "Current" : tab === tabs.split ? "Split" : "Open"
             choices.append(Action(tab.title, "number", hint,channel:tab.channel) { tabs.display(tab, secondary: secondary); dismiss() })
         }
+        if adding {
+            let existing = Set(tabs.all.compactMap(\.channel))
+            for stream in directory.live where !existing.contains(stream.user_login) &&
+                (term.isEmpty || stream.user_login.contains(login ?? term.lowercased())) {
+                let name = stream.user_login
+                choices.append(Action("#" + name,"dot.radiowaves.left.and.right","Live",channel:name) {
+                    openChannel(name,secondary:secondary); dismiss()
+                })
+            }
+        }
+        let listed = Set(choices.compactMap(\.channel))
         let recent = tabs.recent.filter { name in
+            !listed.contains(name) &&
             !tabs.all.contains { $0.channel == name } && (term.isEmpty || name.localizedCaseInsensitiveContains(login ?? term))
         }
         for name in recent.prefix(adding || !term.isEmpty ? 12 : 2) {
-            choices.append(Action("#" + name, "clock", "Recent",channel:name) { tabs.open(name, secondary: secondary); dismiss() })
+            choices.append(Action("#" + name, "clock", "Recent",channel:name) { openChannel(name, secondary: secondary); dismiss() })
         }
-        if let login, !channels.contains(where: { $0.channel == login }), !recent.contains(login) {
-            choices.append(Action("Open #" + login, "plus", "Twitch") { tabs.open(login, secondary:secondary); dismiss() })
+        if let login, !listed.contains(login), !recent.contains(login) {
+            choices.append(Action("Open #" + login, "plus", "Twitch", channel:login) { openChannel(login, secondary:secondary); dismiss() })
+        }
+        if adding, !term.isEmpty {
+            for name in directory.matches where !choices.contains(where:{ $0.channel == name }) {
+                choices.append(Action("#" + name,"number","Twitch",channel:name) {
+                    openChannel(name,secondary:secondary); dismiss()
+                })
+            }
         }
         if !adding {
             var commands: [Action] = []
             commands.append(Action("Open channel", "plus", "⌘T") { adding = true; query = ""; selected = 0; focused = true })
             commands.append(Action("Mentions", "at", "⇧⌘I") { tabs.sheet = .mentions })
-            commands.append(Action("Find in chat", "magnifyingglass", "⌘F") { tabs.sheet = .find })
-            if tabs.current.channel != nil {
-                commands.append(Action("Switch to Replay", "play.circle") { tabs.select(tabs.all[0]); dismiss() })
+            if !tabs.welcoming {
+                commands.append(Action("Find in chat", "magnifyingglass", "⌘F") { tabs.sheet = .find })
             }
             commands.append(Action(Preferences.shared.minimal ? "Exit minimal mode" : "Minimal mode", "rectangle.dashed", "⇧⌘M") {
                 dismiss()
@@ -343,22 +415,18 @@ struct Palette: View {
                 Preferences.shared.floating.toggle()
                 dismiss()
             })
-            commands.append(Action("Twitch account…", "person.crop.circle") { dismiss(); Preferences.shared.section = 1; openSettings() })
+            commands.append(Action("Connections…", "person.crop.circle", "Twitch") { dismiss(); Preferences.shared.section = 1; openSettings() })
             commands.append(Action("Chat settings…", "gearshape", "⌘,") { dismiss(); Preferences.shared.section = 0; openSettings() })
             for tab in tabs.all where tab !== tabs.current {
                 commands.append(Action("Split with " + tab.title, "rectangle.split.2x1") { tabs.pin(tab); dismiss() })
             }
             if tabs.split != nil { commands.append(Action("Close split", "rectangle") { tabs.pin(nil); dismiss() }) }
-            commands.append(Action("Jump to latest", "arrow.down") { tabs.current.transcript?.jump(); dismiss() })
             if tabs.current.channel != nil {
+                commands.append(Action("Jump to latest", "arrow.down") { tabs.current.transcript?.jump(); dismiss() })
                 commands.append(Action("Reconnect channel", "arrow.clockwise") { tabs.current.guest.connect(tabs.current); dismiss() })
                 commands.append(Action("Close current tab", "xmark") { tabs.close(tabs.current); dismiss() })
-            } else {
-                commands.append(Action(tabs.current.paused ? "Resume replay" : "Pause replay", "playpause") {
-                    tabs.current.paused.toggle(); tabs.current.transcript?.syncClock(); dismiss()
-                })
             }
-            commands = commands.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) }
+            commands = commands.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || $0.hint.localizedCaseInsensitiveContains(term) }
             if choices.isEmpty || (!term.isEmpty && channels.isEmpty && recent.isEmpty && !term.hasPrefix("#")) {
                 choices = commands + choices
             } else if term.isEmpty {
@@ -374,14 +442,45 @@ struct Palette: View {
         return choices
     }
 
-    var body: some View {
-        let items = actions
-        VStack(alignment: .leading, spacing: 6) {
+    private func result(_ item:Action,selected:Bool) -> some View {
+        let stream = directory.live.first { $0.user_login == item.channel }
+        return HStack(spacing:8) {
+            if let login = item.channel {
+                if let url = directory.photos[login] {
+                    AsyncImage(url:ChannelAvatars.smallURL(url)) { image in image.resizable().scaledToFill() }
+                        placeholder: { ChannelPicture(login:login,size:22) }
+                        .frame(width:22,height:22).clipShape(Circle())
+                } else { ChannelPicture(login:login,size:22) }
+            } else { Image(systemName:item.symbol).foregroundStyle(.secondary).frame(width:22) }
+            VStack(alignment:.leading,spacing:1) {
+                Text(item.name).lineLimit(1)
+                if let stream, !stream.game_name.isEmpty {
+                    Text(stream.game_name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength:0)
+            if let stream {
+                Circle().fill(.red).frame(width:6,height:6)
+                Text(stream.viewer_count.formatted(.number.notation(.compactName))).font(.caption).monospacedDigit()
+            } else if !item.hint.isEmpty { Text(item.hint).font(.caption).foregroundStyle(.secondary) }
+            Image(systemName:"return").font(.caption).foregroundStyle(.secondary).opacity(selected ? 1 : 0)
+        }.padding(.horizontal,8).frame(height:35).contentShape(Rectangle())
+    }
+
+    private func searchBar(_ items:[Action]) -> some View {
             HStack {
                 Image(systemName: adding ? "number" : "magnifyingglass").foregroundStyle(.secondary)
                 TextField(adding ? "Channel name or Twitch URL" : "Search commands or type #channel", text: $query)
                     .textFieldStyle(.plain).font(.title3).focused($focused)
                     .onSubmit { if items.indices.contains(selected) { items[selected].run() } }
+                    .onKeyPress(.return,phases:.down) { press in
+                        guard items.indices.contains(selected) else { return .ignored }
+                        if press.modifiers.contains(.option), let name = items[selected].channel, name != tabs.current.channel {
+                            openChannel(name,secondary:true)
+                            dismiss()
+                        } else { items[selected].run() }
+                        return .handled
+                    }
                     .onChange(of: query) { selected = 0 }
                     .onKeyPress(.downArrow) { selected = min(selected+1, max(0,items.count-1)); return .handled }
                     .onKeyPress(.upArrow) { selected = max(0,selected-1); return .handled }
@@ -389,28 +488,46 @@ struct Palette: View {
                     .buttonStyle(.plain).background(HandCursor()).foregroundStyle(.secondary).keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Dismiss")
             }.padding(6)
+    }
+
+    var body: some View {
+        let items = actions
+        VStack(alignment: .leading, spacing: 6) {
+            searchBar(items)
             Divider()
+            if adding && (!directory.status.isEmpty || accounts.saved.count > 1) {
+                HStack {
+                    Text(directory.status).lineLimit(1).foregroundStyle(.secondary)
+                    Spacer()
+                    if directory.searching { ProgressView().controlSize(.mini) }
+                    if accounts.saved.count > 1 {
+                        Menu(browser?.login ?? "Account") {
+                            ForEach(accounts.saved.filter { !$0.login.isEmpty }) { account in
+                                Button(account.login) { browseID = account.id; selected = 0 }
+                            }
+                        }.menuStyle(.borderlessButton).fixedSize()
+                    }
+                }.font(.caption).padding(.horizontal,6)
+            }
             if items.isEmpty {
                 Text(adding && query.isEmpty ? "Enter a Twitch channel to start reading." : "Try a channel name with letters, numbers or underscores.")
                     .foregroundStyle(.secondary).padding(8)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(spacing: 2) {
+                        LazyVStack(spacing: 2) {
                             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-                                Button(action: item.run) {
-                                    HStack {
-                                        if let login = item.channel {
-                                            ChannelPicture(login:login,size:20)
-                                        } else {
-                                            Image(systemName:item.symbol).foregroundStyle(.secondary).frame(width:20)
-                                        }
-                                        Text(item.name).lineLimit(1)
-                                        Spacer()
-                                        if !item.hint.isEmpty { Text(item.hint).font(.caption).foregroundStyle(.secondary).fixedSize() }
-                                        Image(systemName:"return").font(.caption).foregroundStyle(.secondary).opacity(i == selected ? 1 : 0)
-                                    }.padding(.horizontal,9).frame(height:35).contentShape(Rectangle())
-                                }.buttonStyle(.plain).background(HandCursor())
+                                HStack(spacing:0) {
+                                    Button(action:item.run) { result(item,selected:i == selected) }
+                                        .buttonStyle(.plain).background(HandCursor())
+                                    if adding && !secondary && !tabs.welcoming, let name = item.channel, name != tabs.current.channel {
+                                        Button { openChannel(name,secondary:true); dismiss() } label: {
+                                            Image(systemName:"rectangle.split.2x1").frame(width:26,height:30).contentShape(Rectangle())
+                                        }.buttonStyle(.plain).foregroundStyle(.secondary).background(HandCursor())
+                                            .opacity(i == selected ? 1 : 0)
+                                            .accessibilityLabel("Split with " + name).help("Open in split (⌥Return)")
+                                    }
+                                }
                                     .background(.primary.opacity(i == selected ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 8))
                                     .onHover { if $0 { selected = i } }
                                     .id(i)
@@ -422,6 +539,8 @@ struct Palette: View {
             }
         }.padding(9).frame(minWidth: 280, idealWidth: 420)
             .onAppear { focused = true }
+            .task(id:browser?.id) { await directory.load(browser) }
+            .task(id:(browser?.id ?? "") + ":" + query) { await directory.search(query,account:browser) }
     }
 }
 
@@ -458,7 +577,9 @@ private struct Welcome: View {
                     openSettings()
                 } label: { Text("Connect Twitch to send messages").frame(maxWidth:.infinity) }
             }
-            Button("Try a replay") { tabs.select(tabs.all[0]) }.buttonStyle(.link)
+            if !tabs.recent.isEmpty {
+                Button("Recent channels…") { tabs.sheet = .channel }.buttonStyle(.link)
+            }
         }.controlSize(.large).frame(maxWidth:300).padding(.horizontal,20)
             .frame(maxWidth:.infinity,maxHeight:.infinity).onAppear { focused = true }
     }

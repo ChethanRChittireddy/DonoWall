@@ -20,6 +20,9 @@ pub struct ChatMessage {
     pub thread_id: String,
     pub sent_ms: u64,
     pub user_id: String,
+    pub activity: String,
+    pub source_room: String,
+    pub parent_login: String,
 }
 
 const USERS: &[&str] = &[
@@ -87,6 +90,9 @@ pub fn replay(start: u64, count: u32) -> Vec<ChatMessage> {
                 thread_id: String::new(),
                 sent_ms: 0,
                 user_id: String::new(),
+                activity: String::new(),
+                source_room: String::new(),
+                parent_login: String::new(),
                 emotes: Default::default(),
                 author: USERS[user].into(),
                 login: USERS[user].to_lowercase(),
@@ -117,6 +123,9 @@ pub enum ChatEvent {
         login: String,
         seconds: Option<u32>,
     },
+    Notice {
+        text: String,
+    },
     Unavailable,
 }
 
@@ -140,7 +149,12 @@ pub fn parse_chat(line: String, channel: String) -> Option<ChatEvent> {
     }
     Some(match kind {
         "ROOMSTATE" | "JOIN" => ChatEvent::Joined,
-        "NOTICE" | "PART" => ChatEvent::Unavailable,
+        "PART" => ChatEvent::Unavailable,
+        "NOTICE" => match tag("msg-id") {
+            "msg_channel_suspended" | "msg_banned" | "msg_room_not_found" => ChatEvent::Unavailable,
+            _ if !body.is_empty() => ChatEvent::Notice { text: body.into() },
+            _ => return None,
+        },
         "CLEARMSG" if !tag("target-msg-id").is_empty() => ChatEvent::Delete {
             target: tag("target-msg-id").into(),
         },
@@ -167,8 +181,44 @@ pub fn parse_chat(line: String, channel: String) -> Option<ChatEvent> {
                 }
             }
         }
-        "PRIVMSG" => {
-            let login = sender.split('!').next()?;
+        "PRIVMSG" | "USERNOTICE" => {
+            let login = if kind == "USERNOTICE" {
+                tag("login")
+            } else {
+                sender.split('!').next()?
+            };
+            let number = |key| tag(key).parse::<u32>().ok().filter(|n| *n > 0);
+            let notice = match tag("msg-id") {
+                "sharedchatnotice" => tag("source-msg-id"),
+                id => id,
+            };
+            let activity = if kind == "PRIVMSG" {
+                number("bits")
+                    .map(|n| format!("Cheered {n} bits"))
+                    .unwrap_or_default()
+            } else {
+                match notice {
+                    "sub" => "Subscribed".into(),
+                    "resub" => number("msg-param-cumulative-months")
+                        .map(|n| format!("Resubscribed · {n} months"))
+                        .unwrap_or_else(|| "Resubscribed".into()),
+                    "subgift" | "anonsubgift" => format!(
+                        "Gifted a sub to {}",
+                        tag("msg-param-recipient-display-name")
+                    ),
+                    "submysterygift" | "anonsubmysterygift" => format!(
+                        "Gifted {} subs",
+                        number("msg-param-mass-gift-count").unwrap_or(1)
+                    ),
+                    "raid" => format!(
+                        "Raided with {} viewers",
+                        number("msg-param-viewerCount").unwrap_or(0)
+                    ),
+                    "announcement" => "Announcement".into(),
+                    _ => return None,
+                }
+            };
+            let source = tag("source-room-id");
             let author = match tag("display-name") {
                 "" => login,
                 other => other,
@@ -202,7 +252,21 @@ pub fn parse_chat(line: String, channel: String) -> Option<ChatEvent> {
                     thread_id: tag("reply-thread-parent-msg-id").into(),
                     sent_ms: tag("tmi-sent-ts").parse().unwrap_or(0),
                     user_id: tag("user-id").into(),
-                    author: author.into(),
+                    activity,
+                    source_room: if source != tag("room-id")
+                        && source.len() <= 24
+                        && source.bytes().all(|b| b.is_ascii_digit())
+                    {
+                        source.into()
+                    } else {
+                        String::new()
+                    },
+                    parent_login: tag("reply-parent-user-login").to_ascii_lowercase(),
+                    author: if author.is_empty() {
+                        "Twitch".into()
+                    } else {
+                        author.into()
+                    },
                     login: login.to_ascii_lowercase(),
                     body: body.into(),
                     emotes,
@@ -275,4 +339,34 @@ fn reply_references_only_the_parent_id() {
     assert_eq!(message.thread_id, "root");
     assert_eq!(message.sent_ms, 123);
     assert_eq!(message.body, "hey");
+}
+
+#[test]
+fn viewer_events() {
+    let parse = |s: &str| parse_chat(s.into(), "x".into());
+    assert!(matches!(
+        parse("@msg-id=slow_on :tmi.twitch.tv NOTICE #x :Slow mode"),
+        Some(ChatEvent::Notice { .. })
+    ));
+    assert!(matches!(
+        parse("@msg-id=msg_channel_suspended :tmi.twitch.tv NOTICE #x :Suspended"),
+        Some(ChatEvent::Unavailable)
+    ));
+    for (id, expected) in [
+        ("raid", "Raided with 42 viewers"),
+        ("sub", "Subscribed"),
+        ("announcement", "Announcement"),
+        ("submysterygift", "Gifted 5 subs"),
+    ] {
+        let line = format!("@login=miso;msg-id={id};msg-param-viewerCount=42;msg-param-mass-gift-count=5 :tmi.twitch.tv USERNOTICE #x");
+        let Some(ChatEvent::Message { message }) = parse(&line) else {
+            panic!()
+        };
+        assert_eq!(message.activity, expected);
+        assert_eq!(message.login, "miso");
+    }
+    let Some(ChatEvent::Message{message}) = parse("@source-room-id=2;room-id=1;bits=50;reply-parent-user-login=Alice :bob!b PRIVMSG #x :Cheer50") else { panic!() };
+    assert_eq!(message.activity, "Cheered 50 bits");
+    assert_eq!(message.source_room, "2");
+    assert_eq!(message.parent_login, "alice");
 }

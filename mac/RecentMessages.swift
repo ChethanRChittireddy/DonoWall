@@ -75,6 +75,7 @@ func resolveFrames(_ keys: Set<EmoteKey>, into frames: Binding<[EmoteKey:CGImage
 }
 
 struct SenderLine: View {
+    var badgeColumns: Int? = nil
     let message: ChatMessage
     let catalog: Catalog
     @ObservedObject private var prefs = Preferences.shared
@@ -85,11 +86,16 @@ struct SenderLine: View {
     var body: some View {
         let badges = prefs.badges ? Array(message.badges.prefix(3)) : []
         HStack(spacing:4) {
-            ForEach(Array(badges.enumerated()),id:\.offset) { _,badge in
-                if let image = key(badge).flatMap({ frames[$0] }) ?? Row.roleImages[badge.key] {
-                    Image(decorative:image,scale:1).resizable().scaledToFit()
-                        .frame(width:14,height:14).help(badge.key).accessibilityLabel(badge.key)
+            if (badgeColumns ?? badges.count) > 0 {
+                HStack(spacing:4) {
+                    ForEach(Array(badges.enumerated()),id:\.offset) { _,badge in
+                        if let image = key(badge).flatMap({ frames[$0] }) ?? Row.roleImages[badge.key] {
+                            Image(decorative:image,scale:1).resizable().scaledToFit()
+                                .frame(width:14,height:14).help(badge.key).accessibilityLabel(badge.key)
+                        }
+                    }
                 }
+                .frame(width:badgeColumns.map { CGFloat($0 * 18 - 4) },alignment:.leading)
             }
             Text(message.author).font(.system(size:13,weight:.semibold)).lineLimit(1)
                 .foregroundStyle(Color(nsColor:Row.colors[Int(message.color) % Row.colors.count]))

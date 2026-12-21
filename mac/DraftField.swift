@@ -34,6 +34,7 @@ struct DraftChoice {
 
 @MainActor
 final class DraftEditor: NSObject, ObservableObject, NSTextViewDelegate {
+    @Published var height: CGFloat = 24
     @Published private(set) var text = ""
     @Published private(set) var choices = [DraftChoice]()
     @Published var selected = 0
@@ -45,7 +46,7 @@ final class DraftEditor: NSObject, ObservableObject, NSTextViewDelegate {
     weak var tab: Controls?
 
     func textDidBeginEditing(_ notification: Notification) { tab?.focusComposer?() }
-    func textDidChange(_ notification: Notification) { refresh() }
+    func textDidChange(_ notification: Notification) { refresh(); field?.scheduleMeasurement() }
     func textViewDidChangeSelection(_ notification: Notification) { refresh() }
     func textDidEndEditing(_ notification: Notification) { dismiss() }
 
@@ -93,6 +94,16 @@ final class DraftEditor: NSObject, ObservableObject, NSTextViewDelegate {
         let range = token.replacementRange(in:field.string)
         focus()
         field.complete(choice.name,key:choice.image,range:range)
+        if choice.image != nil { Preferences.shared.used(choice.name) }
+    }
+
+    func insertEmote(_ name: String) {
+        guard let field, let key = tab?.catalog.words[name] else { return }
+        let range = field.selectedRange()
+        let prefix = range.location > 0 && (field.string as NSString).character(at:range.location-1) != 32 ? " " : ""
+        focus()
+        field.complete(name,key:key,range:range,prefix:prefix)
+        Preferences.shared.used(name)
     }
 
     func append(_ code: String, image: EmoteKey?) {
@@ -116,6 +127,7 @@ final class DraftEditor: NSObject, ObservableObject, NSTextViewDelegate {
         field.typingAttributes = DraftTextView.base
         field.setSelectedRange(NSRange(location:restored.length,length:0))
         field.history.removeAllActions()
+        field.scheduleMeasurement()
         refresh()
     }
 
@@ -142,7 +154,7 @@ private final class DraftItem: NSTextAttachment {
     var key: EmoteKey?
     private(set) var displayed: CGImage?
 
-    @MainActor func render(_ frame: CGImage?) {
+    @MainActor func render(_ frame: CGImage?, limit:CGFloat = .greatestFiniteMagnitude) {
         if let frame, frame === displayed { return }
         let icon: NSImage
         if let frame, key != nil {
@@ -150,16 +162,20 @@ private final class DraftItem: NSTextAttachment {
             icon = NSImage(cgImage:frame,size:CGSize(width:CGFloat(frame.width)*scale,height:CGFloat(frame.height)*scale))
             displayed = frame
         } else {
-            let attrs: [NSAttributedString.Key:Any] = [
+            var attrs: [NSAttributedString.Key:Any] = [
                 .font:NSFont.systemFont(ofSize:13,weight:.medium),
                 .foregroundColor:NSColor.controlAccentColor
             ]
             let label = code as NSString
             let size = label.size(withAttributes:attrs)
-            icon = NSImage(size:NSSize(width:ceil(size.width)+10,height:21),flipped:false) { rect in
+            let width = min(ceil(size.width)+10,max(24,floor(limit)))
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            attrs[.paragraphStyle] = style
+            icon = NSImage(size:NSSize(width:width,height:21),flipped:false) { rect in
                 NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
                 NSBezierPath(roundedRect:rect,xRadius:6,yRadius:6).fill()
-                label.draw(at:NSPoint(x:5,y:floor((21-size.height)/2)),withAttributes:attrs)
+                label.draw(in:NSRect(x:5,y:floor((21-size.height)/2),width:width-10,height:ceil(size.height)),withAttributes:attrs)
                 return true
             }
         }
@@ -177,6 +193,56 @@ final class DraftTextView: NSTextView {
     static let typeface = NSFont.systemFont(ofSize:14)
     static var base: [NSAttributedString.Key:Any] { [.font:typeface,.foregroundColor:NSColor.labelColor] }
 
+    private var pendingMeasurement = false
+    private var measuredWidth: CGFloat = 0
+    private(set) var wraps = false
+
+    override func setFrameSize(_ size:NSSize) {
+        let resized = size != frame.size
+        super.setFrameSize(size)
+        if resized && enclosingScrollView != nil { scheduleMeasurement() }
+    }
+
+    // Coalesce TextKit edits and SwiftUI width changes before publishing geometry.
+    func scheduleMeasurement() {
+        guard !pendingMeasurement else { return }
+        pendingMeasurement = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            pendingMeasurement = false
+            guard let editor = delegate as? DraftEditor, editor.field === self,
+                  let scroll = enclosingScrollView, scroll.contentSize.width > 1 else { return }
+            let height = measureDraft()
+            if editor.height != height { editor.height = height }
+            if selectedRange().length == 0 { scrollRangeToVisible(selectedRange()) }
+        }
+    }
+
+    func measureDraft() -> CGFloat {
+        guard let manager = layoutManager, let container = textContainer else { return 24 }
+        if measuredWidth != bounds.width, let storage = textStorage {
+            measuredWidth = bounds.width
+            storage.enumerateAttribute(.attachment,in:NSRange(location:0,length:storage.length)) { value,range,_ in
+                guard let item = value as? DraftItem, item.key == nil else { return }
+                item.render(nil,limit:measuredWidth)
+                manager.invalidateLayout(forCharacterRange:range,actualCharacterRange:nil)
+            }
+        }
+        manager.ensureLayout(for:container)
+        var count = 0
+        var bottom: CGFloat = 0
+        manager.enumerateLineFragments(forGlyphRange:manager.glyphRange(for:container)) { rect,_,_,_,stop in
+            count += 1
+            bottom = rect.maxY
+            if count == 4 { stop.pointee = true }
+        }
+        wraps = count > 1
+        let height = max(24,ceil(bottom) + (wraps ? 0 : 4))
+        let inset = wraps ? 0 : max(2,floor((height - bottom)/2))
+        if textContainerInset.height != inset { textContainerInset = NSSize(width:0,height:inset) }
+        return height
+    }
+
     func expanded(_ range: NSRange) -> String {
         guard let storage = textStorage else { return "" }
         var result = ""
@@ -193,6 +259,13 @@ final class DraftTextView: NSTextView {
         type == .string && board.setString(expanded(selectedRange()),forType:.string)
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, event.charactersIgnoringModifiers == "/",
+           event.modifierFlags.intersection([.command,.shift,.control,.option]) == .command,
+           handle?(event) == true { return true }
+        return super.performKeyEquivalent(with:event)
+    }
+
     override func keyDown(with event: NSEvent) {
         if !hasMarkedText(), event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty,
            handle?(event) == true { return }
@@ -203,7 +276,7 @@ final class DraftTextView: NSTextView {
         let attachment = DraftItem(data:nil,ofType:nil)
         attachment.code = code
         attachment.key = key
-        attachment.render(key.flatMap { Emotes.shared.animation($0,now:CACurrentMediaTime())?.images.first })
+        attachment.render(key.flatMap { Emotes.shared.animation($0,now:CACurrentMediaTime())?.images.first },limit:bounds.width)
         return NSAttributedString(attachment:attachment)
     }
 
@@ -238,7 +311,7 @@ final class DraftTextView: NSTextView {
                   item.displayed !== frame else { return }
             let first = item.displayed == nil
             item.render(frame)
-            if first { layoutManager?.invalidateLayout(forCharacterRange:range,actualCharacterRange:nil) }
+            if first { layoutManager?.invalidateLayout(forCharacterRange:range,actualCharacterRange:nil); scheduleMeasurement() }
             layoutManager?.invalidateDisplay(forCharacterRange:range)
         }
     }
@@ -252,16 +325,20 @@ struct DraftField: NSViewRepresentable {
     let handle: (NSEvent)->Bool
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        Self.makeScroll(editor:editor,tab:tab)
+    }
+
+    static func makeScroll(editor:DraftEditor,tab:Controls) -> NSScrollView {
+        let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:200,height:24))
         scroll.drawsBackground = false
         let view = DraftTextView(usingTextLayoutManager:false)
-        view.frame = NSRect(x:0,y:0,width:1,height:28)
-        view.minSize = NSSize(width:1,height:28)
-        view.maxSize = NSSize(width:1_000_000,height:28)
-        view.isHorizontallyResizable = true
-        view.isVerticallyResizable = false
-        view.textContainer?.widthTracksTextView = false
-        view.textContainer?.containerSize = NSSize(width:1_000_000,height:28)
+        view.frame = scroll.contentView.bounds
+        view.minSize = NSSize(width:0,height:24)
+        view.maxSize = NSSize(width:CGFloat.greatestFiniteMagnitude,height:CGFloat.greatestFiniteMagnitude)
+        view.isHorizontallyResizable = false
+        view.isVerticallyResizable = true
+        view.textContainer?.containerSize = NSSize(width:scroll.contentSize.width,height:CGFloat.greatestFiniteMagnitude)
+        view.textContainer?.widthTracksTextView = true
         view.textContainer?.lineFragmentPadding = 0
         view.textContainerInset = NSSize(width:0,height:3)
         view.autoresizingMask = [.width]
@@ -280,6 +357,7 @@ struct DraftField: NSViewRepresentable {
         editor.tab = tab
         view.delegate = editor
         scroll.documentView = view
+        view.scheduleMeasurement()
         return scroll
     }
 

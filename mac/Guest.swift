@@ -70,12 +70,11 @@ final class Guest {
                             switch event {
                             case .joined:
                                 if line.hasPrefix("@"), let tags = line.split(separator:" ",maxSplits:1).first {
+                                    if line.contains(" ROOMSTATE ") { tab.modes.apply(tags.dropFirst()) }
                                     for pair in tags.dropFirst().split(separator:";") {
                                         if pair.hasPrefix("room-id=") {
                                             let id = String(pair.dropFirst(8))
                                             if id != tab.roomID { tab.loadCatalog(id) }
-                                        } else if pair.hasPrefix("slow="), let seconds = Int(pair.dropFirst(5)) {
-                                            tab.slowSeconds = max(0,seconds)
                                         }
                                     }
                                 }
@@ -84,6 +83,7 @@ final class Guest {
                                     connectedAt = ContinuousClock.now
                                     tab.transcript?.joinedChannel()
                                 }
+                            case .notice(let text): tab.notice = text
                             case .unavailable: tab.status = "Channel unavailable"; return
                             default: tab.transcript?.enqueue(event)
                             }

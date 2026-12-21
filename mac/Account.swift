@@ -21,9 +21,10 @@ final class Account: ObservableObject, Identifiable {
     @Published var code = ""
     @Published var connecting = false
     private var access = ""
-    private var user = ""
+    private(set) var user = ""
     private var task: Task<Void, Never>?
-    private let scopes = "user:write:chat"
+    private let scopes = TwitchLogin.scopes
+    @Published private(set) var permissions = Set<String>()
     private var key: [String: Any] { [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "dev.donowall.prototype.twitch",
@@ -33,7 +34,7 @@ final class Account: ObservableObject, Identifiable {
         let access_token: String
         let refresh_token: String
     }
-    enum Failure: Error { case denied, storage, expired }
+    enum Failure: Error { case denied, storage, expired, rejected(String) }
 
     func restore() -> Bool {
         guard !client.isEmpty, login.isEmpty, !connecting else { return false }
@@ -160,6 +161,7 @@ final class Account: ObservableObject, Identifiable {
         let name: String
         let userID: String
         let lifetime: Int
+        let granted: Set<String>
     }
 
     func validate(_ token: String) async throws -> Identity? {
@@ -174,9 +176,9 @@ final class Account: ObservableObject, Identifiable {
               info["client_id"] as? String == client,
               let name = info["login"] as? String, !name.isEmpty,
               let id = info["user_id"] as? String, !id.isEmpty, user.isEmpty || user == id,
-              (info["scopes"] as? [String])?.contains(scopes) == true else { throw Failure.denied }
+              let granted = info["scopes"] as? [String], granted.contains("user:write:chat") else { throw Failure.denied }
         let lifetime = info["expires_in"] as? Int ?? 3600
-        return lifetime < 90 ? nil : Identity(name:name,userID:id,lifetime:lifetime)
+        return lifetime < 90 ? nil : Identity(name:name,userID:id,lifetime:lifetime,granted:Set(granted))
     }
 
     private func refresh(_ tokens: Tokens) async throws -> Tokens {
@@ -206,9 +208,21 @@ final class Account: ObservableObject, Identifiable {
                 refreshed = false
                 let id = identity.userID
                 let accounts = Accounts.shared
-                if accounts.adding === self && accounts.saved.contains(where: { $0.user == id }) {
+                if accounts.adding === self, let existing = accounts.saved.first(where: { $0.user == id }) {
+                    guard existing.client == client else {
+                        cancel()
+                        status = "Sign out of the other Twitch application first."
+                        return
+                    }
+                    try existing.store(tokens)
+                    existing.cancel()
+                    existing.access = tokens.access_token
+                    existing.permissions = identity.granted
+                    existing.task = Task { await existing.establish(tokens,saved:true) }
+                    accounts.requestingTab?.choose(existing)
                     cancel()
-                    status = "This account is already connected. Select it from the chat menu."
+                    status = "Updated access for " + identity.name
+                    accounts.changed(existing)
                     return
                 }
                 if needsSave { try store(tokens); needsSave = false }
@@ -216,10 +230,12 @@ final class Account: ObservableObject, Identifiable {
                 UserDefaults.standard.set(client, forKey: "TwitchClientID")
                 access = tokens.access_token
                 user = id
+                if permissions != identity.granted { permissions = identity.granted }
                 login = identity.name
                 connecting = false
                 status = ""
                 accounts.changed(self)
+                refreshAvatar()
                 try await Task.sleep(for: .seconds(min(3500,identity.lifetime-60)))
             } catch is URLError {
                 guard !Task.isCancelled else { return }
@@ -243,12 +259,13 @@ final class Account: ObservableObject, Identifiable {
     func cancel() {
         if Accounts.shared.adding === self { Accounts.shared.requestingTab = nil }
         browser?.stop(); browser = nil
+        avatarTask?.cancel(); avatarTask = nil
         task?.cancel(); task = nil; connecting = false; code = ""; status = ""
     }
 
     func signOut() -> Bool {
         cancel()
-        avatar = nil
+        pictures.retain(recent:[],open:[])
         let result = SecItemDelete(key as CFDictionary)
         login = ""; access = ""; user = ""
         if result != errSecSuccess && result != errSecItemNotFound { status = "Could not remove saved credentials from Keychain."
@@ -259,7 +276,7 @@ final class Account: ObservableObject, Identifiable {
         return true
     }
 
-    private func helix(_ path: String, body: [String:String]? = nil) async throws -> Data {
+    func helix(_ path: String, body: [String:String]? = nil) async throws -> Data {
         guard !access.isEmpty else { throw Failure.expired }
         var request = URLRequest(url: URL(string: "https://api.twitch.tv/helix/" + path)!)
         request.setValue("Bearer " + access, forHTTPHeaderField:"Authorization")
@@ -270,23 +287,30 @@ final class Account: ObservableObject, Identifiable {
             request.httpBody = try JSONEncoder().encode(body)
         }
         let (data,status) = try await transport(request)
+        try Task.checkCancellation()
+        if body != nil && (400..<500).contains(status) {
+            let messages = [401:"Reconnect Twitch in Settings to send.",403:"Twitch blocked this send. Check the channel rules.",429:"Sending too quickly. Wait a moment before retrying.",422:"Shorten your message and try again."]
+            throw Failure.rejected(messages[status] ?? "Twitch rejected this message. Review it before retrying.")
+        }
         guard status == 200 else { throw Failure.denied }
         return data
     }
 
-    @Published private(set) var avatar: NSImage?
-    private var loadingAvatar = false
+    // Keep the request alive across composer, tab and popover reconstruction.
+    private var avatarTask: Task<Void,Never>?
+    lazy var pictures = ChannelAvatars(file:URL.cachesDirectory
+        .appendingPathComponent(Bundle.main.bundleIdentifier ?? "DonoWall",isDirectory:true)
+        .appendingPathComponent("sender-" + (UUID(uuidString:id)?.uuidString ?? "session") + ".plist"))
 
-    func loadAvatar() async {
-        guard avatar == nil, !loadingAvatar, !login.isEmpty else { return }
-        loadingAvatar = true
-        defer { loadingAvatar = false }
+    private func refreshAvatar() {
         let identity = user
-        guard let url = await profileImage(),
-              let (data,response) = try? await URLSession.shared.data(from:url),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              !Task.isCancelled, user == identity else { return }
-        avatar = NSImage(data:data)
+        pictures.retain(recent:[identity],open:[])
+        avatarTask?.cancel()
+        avatarTask = Task { [weak self] in
+            guard let self, let url = await profileImage(),
+                  !Task.isCancelled, user == identity else { return }
+            pictures.refresh(identity,url:url)
+        }
     }
 
     private func profileImage() async -> URL? {
@@ -378,10 +402,18 @@ final class Accounts: ObservableObject {
 
 private struct AccountPhoto: View {
     @ObservedObject var account: Account
+    @ObservedObject private var pictures: ChannelAvatars
     let size: CGFloat
+
+    init(account:Account,size:CGFloat) {
+        self.account = account
+        self.pictures = account.pictures
+        self.size = size
+    }
+
     var body: some View {
         Group {
-            if let image = account.avatar {
+            if let image = pictures.images[account.user] {
                 Image(nsImage:image).resizable().scaledToFill()
             } else {
                 Circle().fill(.purple.opacity(0.18))
@@ -391,7 +423,6 @@ private struct AccountPhoto: View {
         .frame(width:size,height:size).clipShape(Circle())
         .overlay(Circle().strokeBorder(.primary.opacity(0.16)))
         .accessibilityHidden(true)
-        .task(id:account.login) { await account.loadAvatar() }
     }
 }
 
@@ -402,10 +433,6 @@ private struct TwitchAccountRow: View {
     var body: some View {
         HStack(spacing:13) {
             AccountPhoto(account:account,size:42)
-            .overlay(alignment:.bottomTrailing) {
-                ProviderIcon(name:"Twitch",size:15).padding(2)
-                    .background(.background,in:Circle()).offset(x:3,y:2)
-            }
             .accessibilityHidden(true)
             VStack(alignment:.leading,spacing:4) {
                 Text(account.login.isEmpty ? "Twitch account" : account.login).font(.system(size:14,weight:.semibold))
@@ -434,11 +461,24 @@ private struct TwitchAccountRow: View {
     }
 }
 
-struct AccountView: View {
-    @ObservedObject var accounts = Accounts.shared
+struct ConnectionsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
+                TwitchConnections()
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,21).padding(.vertical,12)
+        }
+    }
+}
+
+private struct TwitchConnections: View {
+    @ObservedObject var accounts = Accounts.shared
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+                HStack(spacing:7) {
+                    ProviderIcon(name:"Twitch",size:16)
+                    Text("Twitch").font(.headline).accessibilityAddTraits(.isHeader)
+                }
                 if !accounts.saved.isEmpty {
                     VStack(spacing:0) {
                         ForEach(accounts.saved) { account in
@@ -448,14 +488,24 @@ struct AccountView: View {
                     }
                     .background(.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:14))
                     .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(.primary.opacity(0.075)))
-                    Text("Switch accounts or choose Guest beside the message field.")
-                        .foregroundStyle(.secondary).font(.callout)
+                    if accounts.saved.contains(where: { !$0.login.isEmpty && !$0.permissions.isSuperset(of:["user:read:emotes","user:read:follows"]) }) {
+                        HStack(spacing:12) {
+                            VStack(alignment:.leading,spacing:3) {
+                                Text("Twitch emotes and live follows").fontWeight(.medium)
+                                Text("Approve your connected account to use both.")
+                                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                            }
+                            Spacer(minLength:0)
+                            Button("Enable…") { accounts.adding.connect() }
+                                .accessibilityLabel("Enable Twitch emotes and followed channels")
+                                .disabled(accounts.adding.connecting)
+                        }.padding(.horizontal,3).padding(.vertical,6)
+                    }
                 } else {
-                    Text("Sign in to send messages and replies. You can read any chat as a guest.")
+                    Text("Sign in to send messages, use your Twitch emotes and see live channels you follow. Guest reading stays available.")
                         .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }
                 ConnectView(account:accounts.adding,adding:!accounts.saved.isEmpty).id(accounts.adding.id)
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(21)
         }
     }
 }
@@ -566,7 +616,8 @@ struct SenderButton: View {
         Button { showing.toggle() } label: {
             Group {
                 if let selected {
-                    AccountPhoto(account:selected,size:24).frame(width:28,height:28)
+                    AccountPhoto(account:selected,size:26).frame(width:32,height:32)
+                        .modifier(ComposerSurface(shape:Circle()))
                 } else {
                     guestAvatar
                 }
@@ -650,7 +701,23 @@ struct InputRecall {
     }
 }
 
+private struct ComposerSurface<S:Shape>: ViewModifier {
+    let shape: S
+    func body(content:Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular,in:shape)
+        } else {
+            content.background(.regularMaterial,in:shape)
+                .overlay(shape.stroke(.primary.opacity(0.12),lineWidth:1).allowsHitTesting(false))
+        }
+    }
+}
+
 struct Composer: View {
+    private struct Cooldown: Equatable { let sent: Date?; let seconds: Int }
+    @LocalState private var picker = false
+    @LocalState private var remaining = 0
+    @LocalState private var lastSent: Date?
     @LocalState private var recall = InputRecall()
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject var tab: Controls
@@ -664,10 +731,13 @@ struct Composer: View {
     }
     private func handle(_ event: NSEvent) -> Bool {
         if busy { return true }
+        if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "/" { picker = true; return true }
         if editor.key(event) { return true }
         switch event.keyCode {
         case 36,76: if !event.isARepeat { send() }
-        case 125,126: editor.replace(recall.move(event.keyCode == 126 ? 1 : -1,draft:draft))
+        case 125,126:
+            if editor.field?.wraps == true { return false }
+            editor.replace(recall.move(event.keyCode == 126 ? 1 : -1,draft:draft))
         case 53:
             guard tab.reply != nil else { return false }
             tab.reply = nil
@@ -676,12 +746,13 @@ struct Composer: View {
         return true
     }
     private var suggestions: some View {
-        VStack(spacing:1) {
+        let columns = prefs.badges ? min(3,editor.choices.compactMap { $0.sender?.badges.count }.max() ?? 0) : 0
+        return VStack(spacing:1) {
             ForEach(Array(editor.choices.enumerated()),id:\.element.name) { index,choice in
                 Button { editor.choose(choice) } label: {
                     HStack(spacing:8) {
                         if let message = choice.sender {
-                            SenderLine(message:message,catalog:tab.catalog)
+                            SenderLine(badgeColumns:columns,message:message,catalog:tab.catalog).layoutPriority(1)
                             if message.author.lowercased() != message.login {
                                 Text(choice.name).foregroundStyle(.secondary).font(.caption).lineLimit(1)
                             }
@@ -699,18 +770,17 @@ struct Composer: View {
                         Image(systemName:"return").font(.caption).foregroundStyle(.secondary)
                             .opacity(editor.selected == index ? 1 : 0)
                     }
-                    .padding(.horizontal,9).frame(height:32).contentShape(Rectangle())
+                    .padding(.horizontal,8).frame(height:28).contentShape(Rectangle())
                     .background(Color.accentColor.opacity(editor.selected == index ? 0.17 : 0),in:RoundedRectangle(cornerRadius:7))
                     .background(HandCursor())
                 }.buttonStyle(.plain).disabled(busy)
                  .onHover { if $0 { editor.selected = index } }
                  .accessibilityAddTraits(editor.selected == index ? .isSelected : [])
             }
-            Divider().padding(.top,4)
-        }
+        }.padding(4).background(.regularMaterial,in:RoundedRectangle(cornerRadius:14))
     }
     private var unavailable: Bool {
-        busy || account.connecting || tab.roomID == nil || tab.status != "Connected" || draft.count > 500 ||
+        busy || remaining > 0 || account.connecting || tab.roomID == nil || tab.status != "Connected" || draft.count > 500 ||
             draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }
     private func send() {
@@ -729,15 +799,19 @@ struct Composer: View {
                 if let reason { error = reason }
                 else {
                     recall.sent(message)
+                    lastSent = Date()
+                    remaining = tab.modes.slow
                     if tab.reply?.remoteId == parent { tab.reply = nil }
                     if draft == message { editor.replace("") }
                     error = ""
                 }
+            } catch Account.Failure.rejected(let reason) {
+                self.error = reason
             } catch { self.error = "Delivery unconfirmed. Check chat before retrying." }
         }
     }
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment:.leading,spacing:6) {
             if let reply = tab.reply {
                 HStack {
                     Image(systemName:"arrowshape.turn.up.left")
@@ -746,42 +820,64 @@ struct Composer: View {
                     Spacer(minLength:0)
                     Button { tab.reply = nil } label: { Image(systemName:"xmark.circle.fill") }
                         .buttonStyle(.plain).help("Cancel reply").disabled(busy)
-                }.font(.caption)
+                }.font(.caption).padding(8).background(.regularMaterial,in:RoundedRectangle(cornerRadius:10))
             }
-            if tab.slowSeconds > 0 { Text("Slow mode · \(tab.slowSeconds)s").font(.caption).foregroundStyle(.secondary) }
             if account.connecting { Text(account.status).foregroundStyle(.secondary).font(.caption) }
             if !error.isEmpty { Text(error).foregroundStyle(.orange).font(.caption) }
             if draft.count > 500 { Text("Message exceeds 500 characters.").foregroundStyle(.orange) }
             if !editor.choices.isEmpty { suggestions }
-            HStack(spacing:8) {
+            HStack(alignment:.bottom,spacing:6) {
                 SenderButton(tab:tab).disabled(busy)
-                if !prefs.favorites.isEmpty {
-                    Menu {
-                        ForEach(prefs.favorites,id:\.self) { name in
-                            Button(name) { insert(name) }
+                HStack(alignment:.bottom,spacing:3) {
+                    EmotePlayback(keys:Set(editor.images)) { frames in
+                        DraftField(editor:editor,tab:tab,frames:frames,busy:busy,handle:handle)
+                    }
+                        .frame(maxWidth:.infinity).frame(height:editor.height)
+                        .background(alignment:.leading) {
+                            if draft.isEmpty { Text("Message " + tab.title).lineLimit(1).foregroundStyle(.secondary).allowsHitTesting(false) }
                         }
-                    } label: { Image(systemName:"star") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(busy).help("Favorite emotes")
+                        .onReceive(tab.$catalog.dropFirst()) { _ in
+                            Task { @MainActor in editor.refresh(force:true) }
+                        }
+                        .onChange(of:tab.reply?.remoteId) { _, id in if id != nil { editor.focus() } }
+                        .onChange(of: tab.insertMention) { _, name in
+                            if let name, !busy { insert("@" + name) }
+                            tab.insertMention = nil
+                        }
+                    if remaining > 0 {
+                        Text("\(remaining)s").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            .frame(width:28,height:24).help("Slow mode")
+                            .accessibilityLabel("Send in \(remaining) seconds")
+                    } else if !draft.isEmpty {
+                        Button(action:send) {
+                            Image(systemName:"arrow.up.circle.fill").font(.system(size:21)).foregroundStyle(unavailable ? Color.secondary : Color.accentColor).frame(width:24,height:24)
+                        }.buttonStyle(.plain).help("Send to " + tab.title).disabled(unavailable)
+                    }
                 }
-                EmotePlayback(keys:Set(editor.images)) { frames in
-                    DraftField(editor:editor,tab:tab,frames:frames,busy:busy,handle:handle)
+                .padding(.leading,11).padding(.trailing,5).padding(.vertical,4)
+                .modifier(ComposerSurface(shape:RoundedRectangle(cornerRadius:16,style:.continuous)))
+                if prefs.showEmotePicker {
+                    Button { picker.toggle() } label: { Image(systemName:"face.smiling").font(.system(size:17)).frame(width:32,height:32).contentShape(Circle()) }
+                        .buttonStyle(.plain).modifier(ComposerSurface(shape:Circle())).background(HandCursor()).help("Browse emotes (⌘/)")
+                        .accessibilityLabel("Browse emotes").disabled(busy)
                 }
-                    .frame(maxWidth:.infinity).frame(height:28)
-                    .background(alignment:.leading) {
-                        if draft.isEmpty { Text("Message " + tab.title).lineLimit(1).foregroundStyle(.tertiary).allowsHitTesting(false) }
-                    }
-                    .onReceive(tab.$catalog.dropFirst()) { _ in
-                        Task { @MainActor in editor.refresh(force:true) }
-                    }
-                    .onChange(of:tab.reply?.remoteId) { _, id in if id != nil { editor.focus() } }
-                    .onChange(of: tab.insertMention) { _, name in
-                        if let name, !busy { insert("@" + name) }
-                        tab.insertMention = nil
-                    }
-                Button(action: send) { Image(systemName:"arrow.up.circle.fill").font(.system(size:19)) }.buttonStyle(.plain)
-                    .help("Send to " + tab.title).disabled(unavailable)
             }
-        }.padding(.horizontal,10).padding(.vertical,6)
+            .popover(isPresented:$picker,arrowEdge:.top) {
+                EmotePicker(tab:tab) { name in
+                    picker = false
+                    editor.insertEmote(name)
+                }
+            }
+        }.padding(.horizontal,8).padding(.bottom,6).padding(.top,4)
+        .onChange(of:draft) { error = "" }
+        .task(id:Cooldown(sent:lastSent,seconds:tab.modes.slow)) {
+            guard let lastSent else { return }
+            repeat {
+                remaining = max(0,Int(ceil(lastSent.addingTimeInterval(Double(tab.modes.slow)).timeIntervalSinceNow)))
+                if remaining == 0 { return }
+                do { try await Task.sleep(for:.seconds(1)) } catch { return }
+            } while !Task.isCancelled
+        }
     }
 }
 
@@ -810,6 +906,7 @@ extension Account {
             check((reply as? HTTPURLResponse)?.statusCode == 200 && result == "example" && !flow.accept(link),
                   "browser callback accepted exactly once on localhost")
         } catch { flow.stop(); check(false,"local browser callback") }
+        check(query.contains(URLQueryItem(name:"scope",value:"user:write:chat user:read:emotes user:read:follows")),"only viewer scopes requested")
         var response = 401
         var reply = ""
         var requests = 0
@@ -843,6 +940,19 @@ extension Account {
             check(identity?.name == "alice", "authorized identity")
             account.user = "42"
             account.access = "test"
+            reply = #"{"data":[{"id":"25","name":"Kappa"},{"id":"../invalid","name":"bad"}],"pagination":{}}"#
+            let available = try await account.availableEmotes("7")
+            check(available.words == ["Kappa":.twitch("25")],"viewer emote codes and safe image identifiers")
+            reply = #"{"data":[{"user_login":"miso","game_name":"Chess","viewer_count":42}],"pagination":{}}"#
+            let live = try await account.followed()
+            check(live.first?.game_name == "Chess" && live.first?.viewer_count == 42,"live follow metadata")
+            reply = #"{"data":[{"broadcaster_login":"Miso"}]}"#
+            let matches = try await account.searchChannels("mi")
+            check(matches == ["miso"],"channel search returns canonical logins")
+            response = 429
+            do { _ = try await account.send("hello",room:"7",parent:nil); check(false,"rate limit") }
+            catch Failure.rejected(let reason) { check(reason.contains("Wait"),"rate limit distinguishes a rejected send") }
+            response = 200
             reply = #"{"data":[{"is_sent":false,"drop_reason":{"message":"Slow mode"}}]}"#
             let drop = try await account.send("hello",room:"7",parent:"parent")
             check(drop == "Slow mode" && sent == ["message":"hello","sender_id":"42","broadcaster_id":"7","reply_parent_message_id":"parent"],"reply payload and slow mode rejection")

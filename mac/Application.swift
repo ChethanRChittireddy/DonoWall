@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UserNotifications
 
 @main
 struct DonoWall: App {
@@ -16,20 +17,15 @@ struct DonoWall: App {
                 Button("Commands…") { tabs.sheet = .commands }.keyboardShortcut("k")
                 Button("Open channel…") { tabs.sheet = .channel }.keyboardShortcut("t")
                 Button("Mentions…") { tabs.sheet = .mentions }.keyboardShortcut("i", modifiers:[.command,.shift])
-                Button("Find in chat…") { tabs.sheet = .find }.keyboardShortcut("f")
-                Button("Previous chat") { tabs.cycle(-1) }.keyboardShortcut("[", modifiers:[.command,.shift])
-                Button("Next chat") { tabs.cycle(1) }.keyboardShortcut("]", modifiers:[.command,.shift])
-                Button("Pause or resume replay") {
-                    let tab = tabs.all[0]
-                    tab.paused.toggle()
-                    tab.transcript?.syncClock()
-                }.keyboardShortcut("p")
+                Button("Find in chat…") { tabs.sheet = .find }.keyboardShortcut("f").disabled(tabs.welcoming)
+                Button("Previous chat") { tabs.cycle(-1) }.keyboardShortcut("[", modifiers:[.command,.shift]).disabled(tabs.headerTabs.count < 2)
+                Button("Next chat") { tabs.cycle(1) }.keyboardShortcut("]", modifiers:[.command,.shift]).disabled(tabs.headerTabs.count < 2)
                 Divider()
                 Button("Toggle Minimal Mode") { Preferences.shared.minimal.toggle() }
                     .keyboardShortcut("m", modifiers: [.command, .shift])
             }
         }
-        Settings { PreferencesView() }
+        Settings { PreferencesView() }.windowStyle(.hiddenTitleBar)
     }
 }
 
@@ -44,7 +40,10 @@ class Launch: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        if !CommandLine.arguments.contains("--smoke-test") { Accounts.shared.restore() }
+        if !CommandLine.arguments.contains("--smoke-test") {
+            UNUserNotificationCenter.current().delegate = ViewerAlerts.shared
+            Accounts.shared.restore()
+        }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
@@ -65,7 +64,9 @@ final class Controls: ObservableObject, Identifiable {
         let login = Accounts.shared.selected(senderID)?.login.lowercased() ?? Preferences.shared.rules.watch
         return login.isEmpty ? nil : login
     }
-    @Published var slowSeconds = 0
+    @Published var modes = RoomModes()
+    @Published var notice = ""
+    @Published var emoteLoadFailed = false
     @Published var reply: ChatMessage?
     private(set) var senderGeneration = 0
     private var hasSenderChoice = false
@@ -93,6 +94,8 @@ final class Controls: ObservableObject, Identifiable {
         guard id.utf8.count <= 24, !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else { return }
         roomID = id
         catalogTask?.cancel()
+        catalog = Catalog()
+        emoteLoadFailed = false
         catalogTask = Task { [weak self] in
             async let room = Catalog.fetch(id)
             var set = await Catalog.globals.value
@@ -101,6 +104,13 @@ final class Controls: ObservableObject, Identifiable {
             guard !Task.isCancelled, let self else { return }
             catalog = set
             transcript?.apply(set)
+            guard let account = Accounts.shared.selected(senderID), account.permissions.contains("user:read:emotes") else { return }
+            do {
+                let available = try await account.availableEmotes(id)
+                guard !Task.isCancelled, senderID == account.id else { return }
+                set.merge(available)
+                catalog = set
+            } catch { if !Task.isCancelled { emoteLoadFailed = true } }
         }
     }
 
@@ -122,6 +132,7 @@ final class Controls: ObservableObject, Identifiable {
     @Published var rate = 2
     @Published var paused = false
     @Published var following = true
+    @Published var hasEarlierRows = false
     @Published var status = "Starting replay"
     weak var transcript: Transcript?
 }
@@ -130,9 +141,21 @@ struct ChatPane: View {
     @ObservedObject var controls: Controls
     @ObservedObject var accounts = Accounts.shared
     @ObservedObject var prefs = Preferences.shared
+    @LocalState private var composerHeight: CGFloat = 42
+    private var inset: CGFloat {
+        !prefs.minimal && controls.channel != nil && accounts.selected(controls.senderID) != nil ? composerHeight : 0
+    }
+    private var edgeColor: Color { Color(nsColor:Transcript.background) }
+
     var body: some View {
         VStack(spacing: 0) {
-            TranscriptHost(controls: controls)
+            TranscriptHost(controls:controls,composerInset:inset)
+                .overlay(alignment:.top) {
+                    if !prefs.minimal && controls.hasEarlierRows {
+                        LinearGradient(colors:[edgeColor.opacity(0.9),edgeColor.opacity(0)],startPoint:.top,endPoint:.bottom)
+                            .frame(height:13).allowsHitTesting(false)
+                    }
+                }
                 .overlay {
                     if let channel = controls.channel, !controls.hasMessages {
                         VStack(spacing: 12) {
@@ -157,21 +180,36 @@ struct ChatPane: View {
                             SenderButton(tab:controls)
                         }
                     }
-                    .padding(14)
+                    .padding(14).padding(.bottom,inset)
                 }
-            if controls.channel != nil {
-                VStack(spacing: 0) {
-                    if let sender = accounts.selected(controls.senderID) {
-                        Divider()
-                        Composer(tab: controls, account: sender).id(sender.id)
+                .overlay(alignment:.bottom) {
+                    if controls.channel != nil, let sender = accounts.selected(controls.senderID) {
+                        Composer(tab:controls,account:sender).id(sender.id)
+                            .background {
+                                LinearGradient(stops:[
+                                    .init(color:edgeColor.opacity(0),location:0),
+                                    .init(color:edgeColor.opacity(0.76),location:0.34),
+                                    .init(color:edgeColor,location:1)
+                                ],startPoint:.top,endPoint:.bottom).allowsHitTesting(false)
+                            }
+                            .onGeometryChange(for:CGFloat.self) { ceil($0.size.height) } action: { composerHeight = $0 }
+                            .opacity(prefs.minimal ? 0 : 1).allowsHitTesting(!prefs.minimal)
+                            .disabled(prefs.minimal).accessibilityHidden(prefs.minimal)
                     }
                 }
-                .frame(height: prefs.minimal ? 0 : nil)
-                .clipped().disabled(prefs.minimal).accessibilityHidden(prefs.minimal)
+            if !controls.notice.isEmpty && !prefs.minimal {
+                HStack {
+                    Text(controls.notice).font(.caption).lineLimit(3)
+                    Spacer()
+                    Button { controls.notice = "" } label: { Image(systemName:"xmark") }.buttonStyle(.plain)
+                }.padding(8).background(.thinMaterial)
             }
         }
         .onChange(of: accounts.soleSender?.id,initial:true) { _,_ in
             controls.useDefaultSender(accounts.soleSender)
+        }
+        .onChange(of: accounts.selected(controls.senderID)?.permissions) { _,_ in
+            if let id = controls.roomID { controls.loadCatalog(id) }
         }
         .onChange(of: accounts.selected(controls.senderID)?.id) { _,_ in
             controls.insertMention = nil
@@ -198,6 +236,7 @@ struct ChatPane: View {
 
 struct TranscriptHost: NSViewRepresentable {
     let controls: Controls
+    let composerInset: CGFloat
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = ChatScrollView()
         scroll.hasVerticalScroller = true
@@ -211,7 +250,9 @@ struct TranscriptHost: NSViewRepresentable {
         transcript.install(scroll)
         return scroll
     }
-    func updateNSView(_ scroll: NSScrollView, context: Context) {}
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        (scroll.documentView as? Transcript)?.setComposerInset(composerInset)
+    }
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: ()) {
         if let transcript = scroll.documentView as? Transcript {
             transcript.stop()
