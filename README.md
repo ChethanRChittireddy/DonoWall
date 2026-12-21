@@ -2,6 +2,8 @@
 
 A native Twitch chat client in development. This macOS prototype has a Rust replay, guest Twitch tabs, UniFFI, SwiftUI and an AppKit transcript.
 
+DonoWall takes inspiration from [Chatterino](https://github.com/chatterino/chatterino2). Thank you to the Chatterino maintainers and contributors for sharing your work on Twitch chat, emotes, and reply threads. Your project has been a valuable reference as we build DonoWall.
+
 See the [everyday chat checklist](CHAT-FEATURES.md) for feature coverage and upcoming work.
 
 ## Run on Mac
