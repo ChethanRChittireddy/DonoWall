@@ -19,7 +19,7 @@ Next for reading comfort, add a small sample transcript to Appearance, a reset f
 
 ## Live metadata
 
-Like [Chatterino’s split header](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/splits/SplitHeader.cpp#L227-L229), show stream duration. Reuse the existing metadata refresh, preserve the viewer count when narrow, and offer local start time on hover and in details.
+Like [Chatterino’s split header](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/splits/SplitHeader.cpp#L227-L229), show stream duration. Refresh elapsed time locally each minute. As the header narrows, drop minutes from hour-long streams, then hide duration before the viewer count. Use Live if the localized count cannot fit. Hover for exact viewers and local start time or open channel details.
 
 ## Tabs
 
@@ -68,7 +68,7 @@ Like [Chatterino’s tooltip refresh](https://github.com/Chatterino/chatterino2/
 - Compare [shared notices](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/providers/twitch/IrcMessageHandler.cpp#L739) with the Rust fixtures. Keep origin metadata separate from reply hit areas. Use native link previews, a quiet trailing-edge reply arrow and an optional right swipe that slides the message to reveal Reply in place of chat switching, opt-in unread alerts and silent moderation.
 - Verify real Twitch entitlement changes, moderator exemptions from slow mode, shared chat attribution, notification delivery and account renewal in controlled live channels before release.
 
-[Chatterino’s split header](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/splits/SplitHeader.cpp#L65-L96) abbreviates room modes inline. Start with one line and grow to four wrapped lines before scrolling. Align mention suggestions by the widest visible badge group. Show one quiet restriction icon per restricted pane in the header, including for guests. Prioritize follower and subscriber locks. List every rule on hover and share the details with the channel popover. Show the send cooldown in the send button’s space.
+[Chatterino’s split header](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/splits/SplitHeader.cpp#L65-L96) abbreviates room modes inline. Start with one line and grow to four wrapped lines before scrolling. Keep the empty caret aligned with the first typed character, including after clearing a scrolled draft. Align mention suggestions by the widest visible badge group. Show one quiet restriction icon per restricted pane in the header, including for guests. Prioritize follower and subscriber locks. List every rule on hover and share the details with the channel popover. Show the send cooldown in the send button’s space.
 
 ## Connections and writing
 

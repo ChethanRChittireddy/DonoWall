@@ -84,7 +84,7 @@ struct TabStrip<Active:View>: View {
         if let stream = tab.channelInfo?.stream, !tab.infoStale {
             if let since = stream.liveSince { lines.append(since) }
             if let title = stream.title { lines.append(String(title.prefix(90))) }
-            if let count = stream.viewersCount { lines.append("Last seen · " + count.formatted() + " viewers") }
+            if let count = stream.audienceCount { lines.append("Last seen · " + count.formatted() + " viewers") }
         }
         return lines.joined(separator:"\n")
     }

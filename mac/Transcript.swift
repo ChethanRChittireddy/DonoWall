@@ -1172,7 +1172,7 @@ extension Transcript {
             }
         }
         let start = Date(timeIntervalSince1970:100)
-        check([-1,0,60,3600,90060].map { ChannelInfo.Stream.uptime(from:start,at:start.addingTimeInterval($0)) }
+        check([-1,0,60,3600,90060].map { StreamStats.uptime(from:start,at:start.addingTimeInterval($0)) }
               == [nil,"<1m","1m","1h 0m","25h 1m"],"live duration handles future dates, minutes and long streams")
         check((0...7).map(Guest.retryDelay) == [1,2,4,8,16,32,60,60], "bounded reconnect delay")
         check(Double(received) >= elapsed * 450, "Rust replay sustains at least 90% of target rate")
@@ -1282,6 +1282,37 @@ extension Transcript {
         let sampleTab = Controls()
         sampleTab.transcript = self
         sampleTab.catalog.words = ["KEKW":.cat,"KEKWait":.dance]
+        if let window, let host = window.contentView {
+            let fresh = DraftEditor()
+            let scroll = DraftField.makeScroll(editor:fresh,tab:sampleTab)
+            host.addSubview(scroll)
+            let previous = window.firstResponder
+            defer {
+                window.makeFirstResponder(previous)
+                scroll.removeFromSuperview()
+            }
+            guard let input = fresh.field else { check(false,"fresh composer installed"); return }
+            @MainActor func caretLine() -> CGRect {
+                _ = input.measureDraft()
+                input.scrollRangeToVisible(input.selectedRange())
+                let rect = input.firstRect(forCharacterRange:input.selectedRange(),actualRange:nil)
+                return scroll.convert(window.convertFromScreen(rect),from:nil)
+            }
+            _ = input.measureDraft()
+            window.makeFirstResponder(input)
+            let empty = caretLine()
+            input.insertText("a",replacementRange:input.selectedRange())
+            let typed = caretLine()
+            check(empty.height > 0 && abs(empty.midY - scroll.bounds.midY) <= 1 &&
+                  empty.minY == typed.minY && empty.height == typed.height,
+                  "empty composer caret matches first typed character")
+            input.deleteBackward(nil)
+            check(caretLine() == empty,"deleting the last character restores the empty caret")
+            fresh.replace(String(repeating:"long draft ",count:12))
+            _ = caretLine()
+            fresh.replace("")
+            check(caretLine() == empty,"clearing a scrolled draft restores the empty caret")
+        }
         let wrapping = DraftEditor()
         let draftScroll = DraftField.makeScroll(editor:wrapping,tab:sampleTab)
         if let input = wrapping.field {

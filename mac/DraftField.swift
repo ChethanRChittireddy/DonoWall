@@ -243,6 +243,12 @@ final class DraftTextView: NSTextView {
             bottom = rect.maxY
             if count == 4 { stop.pointee = true }
         }
+        // An empty document has no glyphs to enumerate. TextKit lays out its
+        // insertion point in the extra line fragment instead.
+        if count == 0 {
+            let emptyLine = manager.extraLineFragmentRect.height
+            bottom = emptyLine > 0 ? emptyLine : manager.defaultLineHeight(for:Self.typeface)
+        }
         wraps = count > 1
         let height = max(24,ceil(bottom) + (wraps ? 0 : 4))
         let inset = wraps ? 0 : max(2,floor((height - bottom)/2))

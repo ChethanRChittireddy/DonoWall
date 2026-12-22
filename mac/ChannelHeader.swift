@@ -8,13 +8,7 @@ struct ChannelInfo: Decodable {
         let createdAt: Date?
         let game: Game?
 
-        static func uptime(from start:Date, at now:Date) -> String? {
-            guard start <= now else { return nil }
-            let minutes = Int(now.timeIntervalSince(start)/60)
-            if minutes == 0 { return "<1m" }
-            if minutes < 60 { return "\(minutes)m" }
-            return "\(minutes/60)h \(minutes%60)m"
-        }
+        var audienceCount: Int? { viewersCount.flatMap { $0 >= 0 ? $0 : nil } }
 
         var liveSince: String? {
             guard let createdAt, createdAt <= Date() else { return nil }
@@ -221,20 +215,15 @@ struct ChannelIdentity: View {
 
     private var channelHint: String {
         guard live, let stream = info?.stream else { return "Switch chats" }
-        return [stream.liveSince,stream.viewersCount.map { $0.formatted() + " viewers" },"Switch chats"]
+        return [stream.liveSince,stream.audienceCount.map { $0.formatted() + " viewers" },"Switch chats"]
             .compactMap { $0 }.joined(separator:" · ")
     }
 
     @ViewBuilder private var audience: some View {
         if live, let stream = info?.stream {
-            let viewers = stream.viewersCount?.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
-            ViewThatFits(in:.horizontal) {
-                if let start = stream.createdAt, let elapsed = ChannelInfo.Stream.uptime(from:start,at:Date()) {
-                    Text([viewers,elapsed].compactMap { $0 }.joined(separator:" · ")).fixedSize()
-                }
-                Text(viewers ?? "Live")
+            TimelineView(.everyMinute) { _ in
+                StreamStats(viewers:stream.audienceCount,start:stream.createdAt,now:.now)
             }
-            .font(.system(size:10,weight:.medium)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
         } else if stale || info != nil && !live {
             Text(stale ? "Unavailable" : "Offline").font(.caption).foregroundStyle(.secondary)
         }
@@ -257,7 +246,7 @@ struct ChannelIdentity: View {
                 else if let stream = info?.stream {
                     Text(stream.title ?? "Live on Twitch").fixedSize(horizontal:false,vertical:true)
                     if let category = stream.game?.displayName { Text(category).foregroundStyle(.secondary) }
-                    if let count = stream.viewersCount { Label("\(count.formatted()) viewers",systemImage:"eye") }
+                    if let count = stream.audienceCount { Label("\(count.formatted()) viewers",systemImage:"eye") }
                     if let start = stream.createdAt, start < Date() {
                         if let since = stream.liveSince { Label(since,systemImage:"clock") }
                         HStack { Text("Live for"); Text(start,style:.timer).monospacedDigit() }.foregroundStyle(.secondary)
