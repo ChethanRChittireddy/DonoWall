@@ -554,6 +554,9 @@ final class Transcript: NSView {
             y += row.height
         }
         updateFrame(anchor: (anchor?.y ?? 0)+offset)
+        // AppKit caches drawing beyond visibleRect for responsive scrolling.
+        // Invalidate those tiles too, only when rebuilding the entire transcript.
+        needsDisplay = true
         animate(CACurrentMediaTime())
         syncClock()
     }
@@ -1218,6 +1221,27 @@ extension Transcript {
         scroll(NSPoint(x: 0, y: bottom - viewport.height - 200))
         guard let readingAnchor = visibleRows(visibleRect).first else { check(false,"visible reading anchor"); return }
         let readingOffset = visibleRect.minY - readingAnchor.y
+        let appearance = Preferences.shared
+        let priorDark = appearance.darkTheme
+        let priorLight = appearance.lightTheme
+        guard let older = rows.first, older.y + older.height < visibleRect.minY,
+              let previousLine = older.lines.first else {
+            check(false,"offscreen history for palette change")
+            return
+        }
+        if appearance.palette.light {
+            appearance.lightTheme = priorLight == .mist ? .linen : .mist
+        } else {
+            appearance.darkTheme = priorDark == .mocha ? .tokyo : .mocha
+        }
+        check(older.lines.first !== previousLine && !controls.following &&
+              abs(visibleRect.minY - readingAnchor.y - readingOffset) < 1,
+              "changing palette rebuilds offscreen text without moving the reader")
+        scroll(NSPoint(x:0,y:older.y))
+        check(visibleRows(visibleRect).first === older, "scroll back to recolored history")
+        appearance.darkTheme = priorDark
+        appearance.lightTheme = priorLight
+        scroll(NSPoint(x:0,y:readingAnchor.y + readingOffset))
         setComposerInset(54)
         check(abs(visibleRect.minY - readingAnchor.y - readingOffset) < 1, "composer transition preserves reading anchor")
         setComposerInset(0)

@@ -346,6 +346,8 @@ struct Workspace: View {
                         if visible && !prefs.minimal {
                             ChannelIdentity(tab: tab,tabs: tabs,wide:wide)
                                 .padding(.leading, second ? 0 : 68)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background { ChannelBarSurface(palette: prefs.palette) }
                                 .background { if !second { WindowButtonGuide() } }
                         }
                         ChatPane(controls: tab)

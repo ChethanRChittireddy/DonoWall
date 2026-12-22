@@ -143,6 +143,26 @@ struct ThemeSettings: View {
     }
 }
 
+// Cover the traffic-light gutter as well as the channel controls. The backing
+// color gives the material the same palette even when the window is inactive.
+struct ChannelBarSurface: View {
+    let palette: ChatPalette
+    @Environment(\.accessibilityReduceTransparency) private var reduced
+    var body: some View {
+        let base = Color(nsColor: palette.background)
+        Rectangle().fill(base).overlay {
+            if reduced {
+                Color(nsColor: palette.body).opacity(0.045)
+            } else if #available(macOS 26, *) {
+                Color.clear.glassEffect(.clear.tint(base.opacity(0.3)), in: Rectangle())
+            } else {
+                Rectangle().fill(.ultraThinMaterial).opacity(0.25)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 struct OverlaySurface: View {
     @ObservedObject var prefs: Preferences
     @Environment(\.accessibilityReduceTransparency) private var reduced
