@@ -27,7 +27,7 @@ Like [Chatterino’s split header](https://github.com/Chatterino/chatterino2/blo
 
 ## Conversation previews
 
-[Chatterino threads](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/dialogs/ReplyThreadPopup.cpp#L230-L269) and [user history](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/dialogs/UserInfoPopup.cpp#L890-L937) retain channel messages. DonoWall uses the same message records and Core Text body layout in both previews. A thread keeps its root ID independently of its direct parent ID so a deletion does not orphan the whole branch. Never reconstruct deleted text from the reply tags.
+[Chatterino threads](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/dialogs/ReplyThreadPopup.cpp#L230-L269) and [user history](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/widgets/dialogs/UserInfoPopup.cpp#L890-L937) retain channel messages. DonoWall uses the same message records and Core Text body layout in both previews. The @ action closes user history before handing keyboard focus back to the originating composer. Typing continues after the mention and space. A thread keeps its root ID independently of its direct parent ID so a deletion does not orphan the whole branch. Never reconstruct deleted text from the reply tags.
 
 ## Already covered or partial
 

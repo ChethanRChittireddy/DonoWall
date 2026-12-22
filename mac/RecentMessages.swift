@@ -177,9 +177,7 @@ struct HistoryCard: View {
                     .help("Copy @" + model.login).background(HandCursor())
                 if signedIn {
                     Button {
-                        model.transcript?.closeCard()
-                        Preferences.shared.minimal = false
-                        controls.insertMention = model.login
+                        model.transcript?.mentionFromCard(model.login)
                     } label: { Image(systemName:"at") }.help("Mention " + model.login).background(HandCursor())
                 }
             }

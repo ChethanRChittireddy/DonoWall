@@ -896,6 +896,20 @@ final class Transcript: NSView {
         if card.entries != entries { card.entries = entries }
     }
 
+    func mentionFromCard(_ login: String) {
+        guard let pop = preview, history?.login == login else { return }
+        // The preview owns a key window. Finish its focus restoration before
+        // SwiftUI asks the composer to become first responder.
+        pop.animates = false
+        closeCard()
+        Preferences.shared.minimal = false
+        let generation = controls.senderGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, controls.senderGeneration == generation, preview == nil else { return }
+            controls.insertMention = login
+        }
+    }
+
     func closeCard() {
         preview?.close()
         preview = nil
@@ -1540,6 +1554,34 @@ extension Transcript {
             }
             try? await Task.sleep(for:.milliseconds(90))
             check(spotlight == child.id && preview == nil,"click through hand cursor region in native user history")
+            if let window, let host = window.contentView, let input = wrapping.field {
+                NSApp.activate(ignoringOtherApps:true)
+                window.makeKeyAndOrderFront(nil)
+                host.addSubview(draftScroll)
+                defer {
+                    draftScroll.removeFromSuperview()
+                    withExtendedLifetime(sampleTab) {}
+                }
+                for draft in ["","👋 hello"] {
+                    wrapping.replace(draft)
+                    input.setSelectedRange(NSRange(location:0,length:0))
+                    showUser(child.login,at:CGPoint(x:visibleRect.midX,y:visibleRect.midY))
+                    try? await Task.sleep(for:.milliseconds(250))
+                    mentionFromCard(child.login)
+                    try? await Task.sleep(for:.milliseconds(40))
+                    guard let login = controls.insertMention else { check(false,"history requests mention"); return }
+                    controls.insertMention = nil
+                    wrapping.mention(login)
+                    try? await Task.sleep(for:.milliseconds(350))
+                    check(window.firstResponder === input,"history returns first responder to composer")
+                    check(!NSApp.isActive || window.isKeyWindow,"composer owns the active window after history closes")
+                    check(input.selectedRange() == NSRange(location:input.string.utf16.count,length:0),
+                          "history returns caret after mention and trailing space")
+                    input.insertText("hi",replacementRange:input.selectedRange())
+                    check(wrapping.text == (draft.isEmpty ? "" : draft + " ") + "@" + login + " hi",
+                          "typing after history mention preserves draft")
+                }
+            } else { check(false,"history mention test host") }
             await Account.smokeChecks(check)
             let body = await SearchEntry.matches(before, query: "kaPpa")
             let name = await SearchEntry.matches(before, query: "demo")

@@ -106,12 +106,19 @@ final class DraftEditor: NSObject, ObservableObject, NSTextViewDelegate {
         Preferences.shared.used(name)
     }
 
-    func append(_ code: String, image: EmoteKey?) {
-        guard let field else { return }
-        focus()
+    func mention(_ login: String) {
+        guard let field, let window = field.window, field.isEditable, tab?.active == true else { return }
+        if !window.isKeyWindow { window.makeKey() }
+        guard window.makeFirstResponder(field) else { return }
+        tab?.focusComposer?()
         let end = NSRange(location:field.string.utf16.count,length:0)
         let prefix = text.isEmpty || text.hasSuffix(" ") ? "" : " "
-        field.complete(code,key:image,range:end,prefix:prefix)
+        field.complete("@" + login,key:nil,range:end,prefix:prefix)
+        // A mention occupies one attachment character, regardless of login length.
+        let caret = NSRange(location:field.string.utf16.count,length:0)
+        if field.selectedRange() != caret { field.setSelectedRange(caret) }
+        field.scrollRangeToVisible(caret)
+        field.updateInsertionPointStateAndRestartTimer(true)
     }
 
     func replace(_ value: String) {

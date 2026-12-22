@@ -726,9 +726,6 @@ struct Composer: View {
     private var draft: String { editor.text }
     @LocalState private var error = ""
     @LocalState private var busy = false
-    private func insert(_ name: String) {
-        editor.append(name,image:tab.catalog.words[name])
-    }
     private func handle(_ event: NSEvent) -> Bool {
         if busy { return true }
         if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "/" { picker = true; return true }
@@ -841,8 +838,9 @@ struct Composer: View {
                         }
                         .onChange(of:tab.reply?.remoteId) { _, id in if id != nil { editor.focus() } }
                         .onChange(of: tab.insertMention) { _, name in
-                            if let name, !busy { insert("@" + name) }
+                            guard let name else { return }
                             tab.insertMention = nil
+                            if !busy { editor.mention(name) }
                         }
                     if remaining > 0 {
                         Text("\(remaining)s").font(.caption.monospacedDigit()).foregroundStyle(.secondary)

@@ -298,6 +298,12 @@ struct Workspace: View {
             let w = split && wide ? (proxy.size.width-1)/2 : proxy.size.width
             let h = split && !wide ? (proxy.size.height-1)/2 : proxy.size.height
             ZStack(alignment: .topLeading) {
+                if split {
+                    Rectangle().fill(.separator)
+                        .frame(width:wide ? 1 : w,height:wide ? h : 1)
+                        .offset(x:wide ? w : 0,y:wide ? 0 : h)
+                        .allowsHitTesting(false)
+                }
                 ForEach(tabs.all) { tab in
                     let second = tab === tabs.split
                     let visible = tab === tabs.current || second
@@ -310,8 +316,6 @@ struct Workspace: View {
                         ChatPane(controls: tab)
                     }
                     .frame(width: max(1,w),height: max(1,h))
-                    .overlay(alignment:.leading) { if second && wide { Divider() } }
-                    .overlay(alignment:.top) { if second && !wide { Divider() } }
                     .offset(x: second && wide ? w+1 : 0, y: second && !wide ? h+1 : 0)
                     .opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
                 }
