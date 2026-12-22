@@ -1,6 +1,6 @@
 # DonoWall decisions
 
-Last updated 2026-12-21. The Mac prototype supports replay and guest Twitch tabs.
+The Mac client supports guest reading and signed-in Twitch chat. Replay is reserved for testing.
 
 DonoWall is a native Twitch chat client for everyday viewers and chatters. Moderator tools may follow later.
 
@@ -96,11 +96,11 @@ Rust owns Twitch sessions, normalized events, emote resolution and autocomplete 
 
 Apply Twitch deletions, timeouts, bans and room clears silently to retained messages and queued messages in arrival order. Keep the recent-messages view in sync. Treat a missing target ID with a login as a user event.
 
-Use a single 38-point row for window controls and channel actions. Hide the app title and omit the footer in guest chats. Each pane has a single channel selector with the name and chevron together. The avatar opens details. Keep viewer count below the name, with secondary actions under More. Manage provider accounts in Settings → Connections. Choose a sender per channel in More or beside the floating composer. Measure the composer overlay to keep the latest row fully readable. Fade the transcript only at covered vertical edges and leave the sides clear. Minimal mode hides the entire row, traffic lights and composer. Keep Minimal mode names softly tinted and badges smaller. Clicking a sender or mention opens recent local messages for that channel. Support previous and next shortcuts and trackpad swipes. Represent a split as a persistent pair with overlapping channel images and stack below 620 points. Keep tabs in the header and reserve the active name when collapsing to overflow. Restore tabs and recent names across launches. Store no message archive by default. Each transcript has a circular jump button in its lower trailing corner. Standard and Minimal mode use solid chat backgrounds. Overlay mode floats the existing workspace on one glass surface. Keep text and emotes at full opacity, honor Reduce Transparency by default and restore the previous mode on exit. Store a separate palette for each appearance so Auto can follow macOS.
+Use a single 38-point row for window controls and channel actions. Hide the app title and omit the footer in guest chats. Each pane has a single channel selector with the name and chevron together. The avatar opens details. Keep viewer count below the name, with secondary actions under More. Manage provider accounts in Settings → Connections. Choose a sender per channel in More or beside the floating composer. Measure the composer overlay to keep the latest row fully readable. Fade the transcript only at covered vertical edges and leave the sides clear. Minimal mode hides the entire row and traffic lights. The signed-in composer is hidden by default and can be enabled in Settings → Chat. Keep Minimal mode names softly tinted and badges smaller. Clicking a sender or mention opens recent local messages for that channel. Support previous and next shortcuts and trackpad swipes. Represent a split as a persistent pair with overlapping channel images and stack below 620 points. Keep tabs in the header and reserve the active name when collapsing to overflow. Restore tabs and recent names across launches. Store no message archive by default. Each transcript has a circular jump button in its lower trailing corner. Standard and Minimal mode use solid chat backgrounds. Overlay mode floats the existing workspace on one glass surface. Keep text and emotes at full opacity, honor Reduce Transparency by default and restore the previous mode on exit. Store a separate palette for each appearance so Auto can follow macOS.
 
 ## Release
 
-Use local ad hoc signing for the prototype. Plan a Developer ID signed and notarized Mac download for general users. A Homebrew tap can be an additional installation path.
+Publish Apple silicon previews through GitHub Releases and the [Homebrew tap](https://github.com/ChethanRChittireddy/homebrew-tap). Use a consistent Apple Development identity for preview builds. General distribution still needs Developer ID signing and notarization.
 
 ## Build order
 
