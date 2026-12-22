@@ -32,12 +32,12 @@ Press <kbd>⇧ ⌘ M</kbd> to hide the controls. Option-drag to move the window.
 
 ## Install
 
-**Private preview · Apple silicon · macOS 14+**
+**Preview · Apple silicon · macOS 14+**
 
-You’ll need access to both private repositories, a GitHub SSH key and a signed-in GitHub CLI. [Setup and updates](https://github.com/ChethanRChittireddy/homebrew-tap#readme)
+Install with [Homebrew](https://brew.sh). [Setup and updates](https://github.com/ChethanRChittireddy/homebrew-tap#readme)
 
 ```sh
-brew tap chethanrchittireddy/tap git@github.com:ChethanRChittireddy/homebrew-tap.git
+brew tap chethanrchittireddy/tap
 brew install --cask chethanrchittireddy/tap/donowall
 ```
 
