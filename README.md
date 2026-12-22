@@ -42,7 +42,7 @@ brew install --cask chethanrchittireddy/tap/donowall
 ```
 
 > [!IMPORTANT]
-> Version 0.1.1 is development-signed and unnotarized. Gatekeeper may block launch. You can also [build locally](GUIDE.md#run-from-source-on-mac).
+> Version 0.1.2 is development-signed and unnotarized. Gatekeeper may block launch. You can also [build locally](GUIDE.md#run-from-source-on-mac).
 
 [Build and test](GUIDE.md#verify) · [Design decisions](DECISIONS.md) · [Roadmap](CHAT-FEATURES.md)
 
