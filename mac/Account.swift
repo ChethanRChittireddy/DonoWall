@@ -703,8 +703,12 @@ struct InputRecall {
 
 private struct ComposerSurface<S:Shape>: ViewModifier {
     let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var reduced
     func body(content:Content) -> some View {
-        if #available(macOS 26.0, *) {
+        if reduced {
+            content.background(.primary.opacity(0.065),in:shape)
+                .overlay(shape.stroke(.primary.opacity(0.12),lineWidth:1).allowsHitTesting(false))
+        } else if #available(macOS 26.0, *) {
             content.glassEffect(.regular,in:shape)
         } else {
             content.background(.regularMaterial,in:shape)
@@ -827,11 +831,11 @@ struct Composer: View {
                 SenderButton(tab:tab).disabled(busy)
                 HStack(alignment:.bottom,spacing:3) {
                     EmotePlayback(keys:Set(editor.images)) { frames in
-                        DraftField(editor:editor,tab:tab,frames:frames,busy:busy,handle:handle)
+                        DraftField(editor:editor,tab:tab,frames:frames,busy:busy || !prefs.showsComposer,handle:handle)
                     }
                         .frame(maxWidth:.infinity).frame(height:editor.height)
                         .background(alignment:.leading) {
-                            if draft.isEmpty { Text("Message " + tab.title).lineLimit(1).foregroundStyle(.secondary).allowsHitTesting(false) }
+                            if draft.isEmpty { Text("Message " + tab.title).lineLimit(1).foregroundStyle(Color(nsColor:prefs.palette.body).opacity(0.65)).allowsHitTesting(false) }
                         }
                         .onReceive(tab.$catalog.dropFirst()) { _ in
                             Task { @MainActor in editor.refresh(force:true) }

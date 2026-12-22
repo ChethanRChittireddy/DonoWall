@@ -98,13 +98,14 @@ struct SenderLine: View {
                 .frame(width:badgeColumns.map { CGFloat($0 * 18 - 4) },alignment:.leading)
             }
             Text(message.author).font(.system(size:13,weight:.semibold)).lineLimit(1)
-                .foregroundStyle(Color(nsColor:Row.colors[Int(message.color) % Row.colors.count]))
+                .foregroundStyle(Color(nsColor:prefs.palette.names[Int(message.color) % prefs.palette.names.count]))
         }
         .task(id:badges) { await resolveFrames(Set(badges.compactMap(key)),into:$frames) }
     }
 }
 
 private struct PreviewMessage: View {
+    @ObservedObject private var prefs = Preferences.shared
     let entry: RecentMessages.Entry
     let catalog: Catalog
     let width: CGFloat

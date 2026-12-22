@@ -167,6 +167,7 @@ struct ChannelIdentity: View {
                     Button("Mentions…") { tabs.sheet = .mentions }
                     Button("Commands…") { tabs.sheet = .commands }
                     Toggle("Minimal mode",isOn:$prefs.minimal)
+                    Toggle("Overlay mode",isOn:$prefs.overlay)
                     Button("Settings…") { openSettings() }
                 } label: {
                     Image(systemName:"ellipsis").frame(width:24,height:26)

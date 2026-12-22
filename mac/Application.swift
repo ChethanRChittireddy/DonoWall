@@ -8,29 +8,19 @@ struct DonoWall: App {
     @NSApplicationDelegateAdaptor(Launch.self) var launch
     var body: some Scene {
         Window("DonoWall", id: "main") {
-            Workspace(tabs:tabs).preferredColorScheme(.dark)
+            Workspace(tabs:tabs)
         }
         .defaultSize(width: 640, height: 760)
         .windowStyle(.hiddenTitleBar)
-        .commands {
-            CommandMenu("Chat") {
-                Button("Commands…") { tabs.sheet = .commands }.keyboardShortcut("k")
-                Button("Open channel…") { tabs.sheet = .channel }.keyboardShortcut("t")
-                Button("Mentions…") { tabs.sheet = .mentions }.keyboardShortcut("i", modifiers:[.command,.shift])
-                Button("Find in chat…") { tabs.sheet = .find }.keyboardShortcut("f").disabled(tabs.welcoming)
-                Button("Previous chat") { tabs.cycle(-1) }.keyboardShortcut("[", modifiers:[.command,.shift]).disabled(tabs.headerTabs.count < 2)
-                Button("Next chat") { tabs.cycle(1) }.keyboardShortcut("]", modifiers:[.command,.shift]).disabled(tabs.headerTabs.count < 2)
-                Divider()
-                Button("Toggle Minimal Mode") { Preferences.shared.minimal.toggle() }
-                    .keyboardShortcut("m", modifiers: [.command, .shift])
-            }
-        }
+        .commands { DonoWallCommands(tabs:tabs) }
         Settings { PreferencesView() }.windowStyle(.hiddenTitleBar)
     }
 }
 
 class Launch: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = Preferences.shared.theme.appearance
+        Preferences.shared.refreshPalette()
         NSApp.activate(ignoringOtherApps: true)
         if CommandLine.arguments.contains("--smoke-test") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
@@ -143,13 +133,13 @@ struct ChatPane: View {
     @ObservedObject var prefs = Preferences.shared
     @LocalState private var composerHeight: CGFloat = 42
     private var inset: CGFloat {
-        !prefs.minimal && controls.channel != nil && accounts.selected(controls.senderID) != nil ? composerHeight : 0
+        prefs.showsComposer && controls.channel != nil && accounts.selected(controls.senderID) != nil ? composerHeight : 0
     }
     private var edgeColor: Color { Color(nsColor:Transcript.background) }
 
     var body: some View {
         VStack(spacing: 0) {
-            TranscriptHost(controls:controls,composerInset:inset)
+            TranscriptHost(controls:controls,composerInset:inset,overlay:prefs.overlay)
                 .overlay(alignment:.top) {
                     if !prefs.minimal && controls.hasEarlierRows {
                         LinearGradient(colors:[edgeColor.opacity(0.9),edgeColor.opacity(0)],startPoint:.top,endPoint:.bottom)
@@ -193,11 +183,11 @@ struct ChatPane: View {
                                 ],startPoint:.top,endPoint:.bottom).allowsHitTesting(false)
                             }
                             .onGeometryChange(for:CGFloat.self) { ceil($0.size.height) } action: { composerHeight = $0 }
-                            .opacity(prefs.minimal ? 0 : 1).allowsHitTesting(!prefs.minimal)
-                            .disabled(prefs.minimal).accessibilityHidden(prefs.minimal)
+                            .opacity(prefs.showsComposer ? 1 : 0).allowsHitTesting(prefs.showsComposer)
+                            .disabled(!prefs.showsComposer).accessibilityHidden(!prefs.showsComposer)
                     }
                 }
-            if !controls.notice.isEmpty && !prefs.minimal {
+            if !controls.notice.isEmpty && prefs.showsComposer {
                 HStack {
                     Text(controls.notice).font(.caption).lineLimit(3)
                     Spacer()
@@ -237,9 +227,12 @@ struct ChatPane: View {
 struct TranscriptHost: NSViewRepresentable {
     let controls: Controls
     let composerInset: CGFloat
+    let overlay: Bool
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = ChatScrollView()
         scroll.hasVerticalScroller = true
+        // The SwiftUI pane already positions chat beneath the header.
+        scroll.automaticallyAdjustsContentInsets = false
         scroll.verticalScrollElasticity = .automatic
         scroll.backgroundColor = Transcript.background
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -251,6 +244,8 @@ struct TranscriptHost: NSViewRepresentable {
         return scroll
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        scroll.drawsBackground = !overlay
+        if !overlay { scroll.backgroundColor = Transcript.background }
         (scroll.documentView as? Transcript)?.setComposerInset(composerInset)
     }
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: ()) {

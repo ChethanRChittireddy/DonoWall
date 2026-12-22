@@ -29,6 +29,14 @@ Scroll up to stop following incoming messages. Use **Jump to latest** to follow 
 
 Live chat uses Twitch IRC emote tags and fetches global and per-room catalogs from FrankerFaceZ, BetterTTV and 7TV. This shares the numeric channel ID with those providers. Global badge metadata comes from IVR. Signed-in sessions also request channel badge metadata from Twitch. Images are fetched from the providers and Twitch's CDN. Missing role artwork falls back to symbols where available.
 
+## Appearance and overlay
+
+Use **View** for Minimal Mode (⇧⌘M), Overlay Mode (⌥⌘O), Keep Chat on Top, text size and message display options. **File** opens and closes chats. **Edit** searches the focused chat. **Chat** contains the command palette, mentions, tab navigation and split controls.
+
+Choose Auto, Light or Dark in **Settings → Appearance**. In **Themes**, select one palette for light mode and another for dark mode. Auto switches between them with macOS.
+
+Press **⌥⌘O** in a chat to float the messages above other windows. Option-drag to move, then press **⌥⌘O** again or right-click and choose **Exit Overlay Mode**. The previous window and composer settings return. Overlay mode lasts for the current session. The opacity slider adjusts the background alone. On macOS 26 and later the overlay uses Liquid Glass. With Reduce Transparency enabled the background stays solid unless you choose **Allow translucency in overlay**, which uses a simple tint.
+
 ## Everyday reading
 
 - Click a reply preview or right-click a parent and choose **View reply chain**. Replies show the sender, available badges, timestamp and a one-line quote. Click a quote to focus its parent inside the conversation. Click a message to jump to chat. Missing or deleted parents stay unavailable. Preview emotes share the chat animation setting.
@@ -39,7 +47,7 @@ Live chat uses Twitch IRC emote tags and fetches global and per-room catalogs fr
 
 ## Reading and sending
 
-**⇧⌘M** toggles Minimal mode. It hides window buttons, channel controls and the composer, and softens username colors and badges. Option-drag the transcript to move the window. Right-click the transcript or press **⇧⌘M** again to restore controls. Click a name or @mention to view up to 30 retained messages from that user in the current channel. The header shows the latest retained identity and badges, with times alongside each message. Click an entry to jump to it, or use the @ button to mention the sender. In a thread or user history, ↑/↓ moves between messages, Return jumps to chat and Escape closes the preview. Timestamps use local receipt times for live messages and Twitch send times for earlier messages. Type @ in a connected composer for recent participants.
+**⇧⌘M** toggles Minimal mode. It hides window buttons, channel controls and by default the composer, and softens username colors and badges. Enable **Settings → Chat → Show composer in Minimal mode** to keep typing in signed-in chats. Option-drag the transcript to move the window. Right-click the transcript or press **⇧⌘M** again to restore controls. Click a name or @mention to view up to 30 retained messages from that user in the current channel. The header shows the latest retained identity and badges, with times alongside each message. Click an entry to jump to it, or use the @ button to mention the sender. In a thread or user history, ↑/↓ moves between messages, Return jumps to chat and Escape closes the preview. Timestamps use local receipt times for live messages and Twitch send times for earlier messages. Type @ in a connected composer for recent participants.
 
 Click your Twitch picture beside the message field to switch accounts. Guest mode replaces the composer with a floating avatar at the bottom right of each chat. Click it to choose an account. Jump to Latest appears above it when you scroll back. Minimal mode hides the avatar. With one connected account, chats without a saved choice show its composer automatically. With multiple accounts, choose a sender per chat. An explicit Guest selection stays read-only. Drafts and input recall reset when changing identities. Signing out removes the local Keychain session. The account picker is also available in each split.
 

@@ -30,7 +30,11 @@ let main = root.appendingPathComponent("DonoWall.app")
 guard FileManager.default.isExecutableFile(atPath: main.appendingPathComponent("Contents/MacOS/DonoWall").path) else { exit(1) }
 for app in instances() { app.terminate() }
 waitFor { instances().isEmpty }
-NSWorkspace.shared.openApplication(at: main, configuration: .init()) { _, error in
+// An installed release can share the bundle ID. After closing this checkout's
+// instances, prevent Launch Services from redirecting us to that release.
+let configuration = NSWorkspace.OpenConfiguration()
+configuration.createsNewApplicationInstance = true
+NSWorkspace.shared.openApplication(at: main, configuration: configuration) { _, error in
     if let error { print(error); exit(1) }
 }
 waitFor { instances().count == 1 && instances().first?.isFinishedLaunching == true }

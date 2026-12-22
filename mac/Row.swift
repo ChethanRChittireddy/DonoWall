@@ -33,13 +33,6 @@ final class Row {
     private var textOffset: CGFloat = 0
     static let inset: CGFloat = 14
     private var baseline: CGFloat { replyHeight + ((heights.first ?? 22)/2).rounded(.down) + textOffset }
-    static let colors = [0x72DAC7, 0xFFB586, 0xFF95AB, 0x80CAFF, 0xE5CB7A, 0xC5A3FA].map {
-        NSColor(srgbRed: CGFloat($0 >> 16) / 255, green: CGFloat(($0 >> 8) & 255) / 255,
-                blue: CGFloat($0 & 255) / 255, alpha: 1)
-    }
-    static let quietColors = colors.map { color in
-        NSColor(calibratedHue: color.hueComponent, saturation: 0.17, brightness: 0.68, alpha: 1)
-    }
     private var minimal = false
     private var badgeSize: CGFloat { minimal ? 13 : 16 }
     private var badgeStep: CGFloat { badgeSize + 3 }
@@ -129,18 +122,19 @@ final class Row {
                 if roles.count == 3 { break }
             }
         }
-        let palette = minimal ? Self.quietColors : Self.colors
+        let colors = prefs.palette
+        let palette = minimal ? colors.quiet : colors.names
         let text = NSMutableAttributedString(string: previewBody ? "" : message.author + ": ", attributes: [
             .font: prefs.chatFont(ofSize: textSize - (minimal ? 1 : 0),weight:minimal ? .medium : .semibold), .foregroundColor: palette[Int(message.color) % palette.count]
         ])
         if !message.activity.isEmpty {
             let label = message.activity + (message.body.isEmpty ? "" : " · ")
             text.append(NSAttributedString(string:label,attributes:[
-                .font:prefs.chatFont(ofSize:textSize-1,weight:.medium),.foregroundColor:NSColor.systemPurple.blended(withFraction:0.5,of:.white) ?? .secondaryLabelColor
+                .font:prefs.chatFont(ofSize:textSize-1,weight:.medium),.foregroundColor:colors.names[5]
             ]))
         }
         let bodyStart = text.length
-        let plain: [NSAttributedString.Key: Any] = [.font: bodyFont, .foregroundColor: NSColor(white: 0.91, alpha: 1)]
+        let plain: [NSAttributedString.Key: Any] = [.font: bodyFont, .foregroundColor: colors.body]
         var keys: [(Int, EmoteKey, String)] = []
         var buffer = ""
         func flush() {
@@ -165,7 +159,7 @@ final class Row {
                       let url = URL(string: word), url.host != nil {
                 flush()
                 links.append((NSRange(location: text.length, length: word.utf16.count), url))
-                text.append(NSAttributedString(string: word, attributes: [.font: bodyFont, .foregroundColor: NSColor.systemTeal]))
+                text.append(NSAttributedString(string: word, attributes: [.font: bodyFont, .foregroundColor: colors.names[0]]))
             } else { buffer += word }
         }
         flush()
@@ -178,8 +172,7 @@ final class Row {
                 guard !links.contains(where: { NSIntersectionRange($0.0,match.range).length > 0 }) else { continue }
                 let login = rendered.substring(with: match.range(at:1)).lowercased()
                 mentions.append((match.range,login))
-                text.addAttributes([.foregroundColor: minimal ? NSColor(srgbRed:0.64, green:0.76, blue:0.82, alpha:1) :
-                    NSColor(srgbRed:0.54, green:0.82, blue:1, alpha:1),
+                text.addAttributes([.foregroundColor: colors.names[3],
                     .font: prefs.chatFont(ofSize:textSize,weight:.medium)], range:match.range)
             }
         }

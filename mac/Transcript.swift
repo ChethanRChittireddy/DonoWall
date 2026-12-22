@@ -3,7 +3,7 @@ import QuartzCore
 import SwiftUI
 
 final class Transcript: NSView {
-    static let background = NSColor(white: 0.095, alpha: 1)
+    static var background: NSColor { Preferences.shared.palette.background }
     let controls: Controls
     private var catalog = Catalog()
     private var track: NSTrackingArea?
@@ -195,7 +195,7 @@ final class Transcript: NSView {
     private var frameChanges = 0
     private var viewport = CGSize.zero
     override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
+    override var isOpaque: Bool { !Preferences.shared.overlay }
 
     init(_ controls: Controls) {
         self.controls = controls
@@ -584,7 +584,7 @@ final class Transcript: NSView {
             if let anchor { updateFrame(anchor:anchor.y + offset) }
             return
         }
-        if let key = note.object as? String, ["scalePercent","badges","minimal","fontFamily","fontSize","spacing","timestamps"].contains(key) {
+        if let key = note.object as? String, ["scalePercent","badges","minimal","palette","fontFamily","fontSize","spacing","timestamps"].contains(key) {
             apply(catalog)
         } else { animate(CACurrentMediaTime()); syncClock() }
     }
@@ -902,7 +902,7 @@ final class Transcript: NSView {
         // SwiftUI asks the composer to become first responder.
         pop.animates = false
         closeCard()
-        Preferences.shared.minimal = false
+        if !Preferences.shared.showsComposer { Preferences.shared.minimal = false }
         let generation = controls.senderGeneration
         DispatchQueue.main.async { [weak self] in
             guard let self, controls.senderGeneration == generation, preview == nil else { return }
@@ -958,7 +958,7 @@ final class Transcript: NSView {
         card.catalog = catalog
         history = card
         refreshCard()
-        pop.contentViewController = NSHostingController(rootView: HistoryCard(model:card,controls:controls).preferredColorScheme(.dark))
+        pop.contentViewController = NSHostingController(rootView: HistoryCard(model:card,controls:controls))
         preview = pop
         // The clip view's bounds move with every new message. The scroll view stays fixed.
         guard let scroll = enclosingScrollView else { return }
@@ -1002,6 +1002,7 @@ final class Transcript: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
+        menu.addItem(withTitle:Preferences.shared.overlay ? "Exit Overlay Mode" : "Enter Overlay Mode",action:#selector(toggleOverlay),keyEquivalent:"").target = self
         let title = Preferences.shared.minimal ? "Exit Minimal Mode" : "Enter Minimal Mode"
         menu.addItem(withTitle: title, action: #selector(toggleMinimal), keyEquivalent: "").target = self
         let point = convert(event.locationInWindow, from:nil)
@@ -1060,7 +1061,7 @@ final class Transcript: NSView {
     func composeReply(_ id: String) {
         closeCard()
         guard let row = byRemote[id] else { return }
-        if Preferences.shared.minimal { Preferences.shared.minimal = false }
+        if !Preferences.shared.showsComposer { Preferences.shared.minimal = false }
         controls.reply = row.message
     }
 
@@ -1068,6 +1069,7 @@ final class Transcript: NSView {
         if let name = item.representedObject as? String { Preferences.shared.favorite(name) }
     }
 
+    @objc private func toggleOverlay() { Preferences.shared.overlay.toggle() }
     @objc private func toggleMinimal() { Preferences.shared.minimal.toggle() }
 
     @objc private func copyItem(_ item: NSMenuItem) {
@@ -1083,9 +1085,11 @@ final class Transcript: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        Self.background.setFill()
-        dirtyRect.fill()
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        if isOpaque {
+            Self.background.setFill()
+            dirtyRect.fill()
+        }
         let login = controls.watchedLogin
         let alternate = Preferences.shared.alternatingBackgrounds
         for index in visibleRows(dirtyRect).indices {
@@ -1099,7 +1103,7 @@ final class Transcript: NSView {
                 accent.setFill()
                 NSRect(x:0,y:row.y,width:3,height:row.height).fill()
             } else if alternate && shaded(index) {
-                NSColor.white.withAlphaComponent(0.035).setFill()
+                NSColor.labelColor.withAlphaComponent(0.04).setFill()
                 NSRect(x:0,y:row.y,width:bounds.width,height:row.contentHeight).fill()
             }
             let sliding = row === swipeReply && swipeOffset > 0
@@ -1107,7 +1111,7 @@ final class Transcript: NSView {
                 context.saveGState()
                 let strip = CGRect(x:0,y:row.y,width:swipeOffset,height:row.contentHeight)
                 context.clip(to:strip)
-                (swipeArmed ? NSColor.controlAccentColor : NSColor.white.withAlphaComponent(0.10)).setFill()
+                (swipeArmed ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.10)).setFill()
                 strip.fill()
                 drawReplyArrow(in:strip,size:16,opacity:swipeArmed ? 1 : 0.75)
                 context.restoreGState()
@@ -1120,7 +1124,7 @@ final class Transcript: NSView {
             if row === replyHover && !sliding {
                 let box = replyRect(row)
                 let circle = CGRect(x:box.midX-10,y:box.midY-10,width:20,height:20)
-                NSColor(white:replyHot ? 0.24 : 0.12,alpha:0.96).setFill()
+                NSColor(white:Preferences.shared.palette.light ? (replyHot ? 0.74 : 0.86) : (replyHot ? 0.24 : 0.12),alpha:0.96).setFill()
                 NSBezierPath(ovalIn:circle).fill()
                 drawReplyArrow(in:box,size:13,opacity:replyHot ? 1 : 0.68)
             }
@@ -1613,6 +1617,52 @@ extension Transcript {
                           "typing after history mention preserves draft")
                 }
             } else { check(false,"history mention test host") }
+            if let window, let scroll = enclosingScrollView {
+                let prefs = Preferences.shared
+                let originalBehavior = window.collectionBehavior
+                let originalOpacity = window.isOpaque
+                prefs.minimal = true
+                prefs.minimalComposer = true
+                check(prefs.showsComposer,"minimal chat can keep its composer")
+                let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+                menus.forEach { $0.update() }
+                let file = menus.first { $0.item(withTitle:"Open Channel…") != nil }
+                check(file?.item(withTitle:"Close Chat")?.keyEquivalent == "w","File closes the active chat with Command-W")
+                // Find by command so this also works on non-English macOS.
+                let view = menus.first { $0.item(withTitle:"Overlay Mode") != nil }
+                let toggle = view?.item(withTitle:"Overlay Mode")
+                check(view?.item(withTitle:"Minimal Mode") != nil && view?.item(withTitle:"Keep Chat on Top") != nil,
+                      "View groups window modes")
+                check(toggle?.keyEquivalent == "o" && toggle?.keyEquivalentModifierMask == [.command,.option],
+                      "Overlay shortcut uses Option-Command-O")
+                if let view, let toggle {
+                    view.performActionForItem(at:view.index(of:toggle))
+                }
+                try? await Task.sleep(for:.milliseconds(200))
+                check(prefs.overlay,"View menu enters overlay")
+                check(!prefs.showsComposer && !window.isOpaque && !scroll.drawsBackground && !isOpaque &&
+                      window.standardWindowButton(.closeButton)?.isHidden == true,
+                      "overlay hides composer and native controls and clears both backing surfaces")
+                prefs.overlay = false
+                try? await Task.sleep(for:.milliseconds(200))
+                check(prefs.minimal && prefs.showsComposer && window.isOpaque == originalOpacity &&
+                      window.collectionBehavior == originalBehavior && scroll.drawsBackground && isOpaque,
+                      "leaving overlay restores Minimal mode and window behavior")
+                prefs.minimalComposer = false
+                check(!prefs.showsComposer,"minimal composer remains optional")
+                prefs.minimal = false
+                prefs.lightTheme = .linen
+                prefs.darkTheme = .tokyo
+                prefs.theme = .light
+                check(prefs.palette.background == ChatTheme.linen.palette.background,"light palette applies to existing chats")
+                prefs.theme = .dark
+                check(prefs.palette.background == ChatTheme.tokyo.palette.background,"independent dark palette")
+                prefs.theme = .auto
+                check(NSApp.appearance == nil && prefs.palette.light == prefs.theme.isLight,"Auto follows macOS")
+                let restored = Preferences()
+                check(restored.lightTheme == .linen && restored.darkTheme == .tokyo && restored.theme == .auto &&
+                      !restored.overlay,"palette choices persist and overlay is session only")
+            }
             await Account.smokeChecks(check)
             let body = await SearchEntry.matches(before, query: "kaPpa")
             let name = await SearchEntry.matches(before, query: "demo")

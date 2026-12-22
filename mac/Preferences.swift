@@ -11,7 +11,47 @@ final class Preferences: ObservableObject {
     @Published var notifyMentions = UserDefaults.standard.bool(forKey:"notifyMentions") { didSet { store.set(notifyMentions,forKey:"notifyMentions") } }
     @Published var liveAlerts = UserDefaults.standard.stringArray(forKey:"liveAlerts") ?? [] { didSet { store.set(liveAlerts,forKey:"liveAlerts") } }
     @Published var videoHover = UserDefaults.standard.bool(forKey:"videoHover") { didSet { store.set(videoHover,forKey:"videoHover") } }
-    @Published var minimal: Bool { didSet { save(minimal, "minimal") } }
+    @Published private var minimalSetting: Bool { didSet { save(minimalSetting,"minimal") } }
+    var minimal: Bool {
+        get { overlay || minimalSetting }
+        set {
+            if overlay { overlay = false }
+            if minimalSetting != newValue { minimalSetting = newValue }
+        }
+    }
+    @Published var overlay = false {
+        didSet { NotificationCenter.default.post(name:.displaySettings,object:"minimal") }
+    }
+    @Published var translucentOverlay = UserDefaults.standard.bool(forKey:"translucentOverlay") {
+        didSet { store.set(translucentOverlay,forKey:"translucentOverlay") }
+    }
+    @Published var overlayOpacity: Double { didSet { store.set(overlayOpacity,forKey:"overlayOpacity") } }
+    @Published var minimalComposer = UserDefaults.standard.bool(forKey:"minimalComposer") {
+        didSet { store.set(minimalComposer,forKey:"minimalComposer") }
+    }
+    var showsComposer: Bool { !overlay && (!minimal || minimalComposer) }
+    @Published var theme: AppearanceMode {
+        didSet {
+            store.set(theme.rawValue,forKey:"appearance")
+            NSApp.appearance = theme.appearance
+            refreshPalette()
+        }
+    }
+    @Published var lightTheme: ChatTheme {
+        didSet { store.set(lightTheme.rawValue,forKey:"lightTheme"); refreshPalette() }
+    }
+    @Published var darkTheme: ChatTheme {
+        didSet { store.set(darkTheme.rawValue,forKey:"darkTheme"); refreshPalette() }
+    }
+    @Published private(set) var palette = ChatTheme.dark.palette
+    private var currentTheme: ChatTheme?
+    func refreshPalette() {
+        let next = theme.isLight ? lightTheme : darkTheme
+        guard next != currentTheme else { return }
+        currentTheme = next
+        palette = next.palette
+        NotificationCenter.default.post(name:.displaySettings,object:"palette")
+    }
     @Published var historyEnabled: Bool { didSet { save(historyEnabled, "historyEnabled") } }
     @Published var floating: Bool { didSet { store.set(floating, forKey:"floating") } }
     @Published var pauseHover: Bool { didSet { save(pauseHover, "pauseHover") } }
@@ -50,6 +90,7 @@ final class Preferences: ObservableObject {
         if favorites.contains(name) { favorites.removeAll { $0 == name } }
         else { favorites.append(name) }
     }
+    @Published var settingsFocused = false
     @Published var section = 0
     @Published var size: Int { didSet { save(size, "scalePercent") } }
     @Published var hover: Bool { didSet { save(hover, "hover") } }
@@ -72,7 +113,11 @@ final class Preferences: ObservableObject {
         muted = store.stringArray(forKey:"muted") ?? []
         historyEnabled = store.bool(forKey:"historyEnabled")
         floating = store.bool(forKey:"floating")
-        minimal = store.bool(forKey:"minimal")
+        minimalSetting = store.bool(forKey:"minimal")
+        overlayOpacity = min(0.95,max(0.25,store.object(forKey:"overlayOpacity") as? Double ?? 0.65))
+        theme = AppearanceMode(rawValue:store.string(forKey:"appearance") ?? "") ?? .dark
+        lightTheme = ChatTheme(rawValue:store.string(forKey:"lightTheme") ?? "") ?? .light
+        darkTheme = ChatTheme(rawValue:store.string(forKey:"darkTheme") ?? "") ?? .dark
         size = min(150, max(75, store.integer(forKey: "scalePercent")))
         hover = store.bool(forKey: "hover")
         click = store.bool(forKey: "click")
@@ -91,7 +136,8 @@ struct PreferencesView: View {
     @ObservedObject var prefs = Preferences.shared
     private let sections = [
         (0, "Chat", "bubble.left.and.bubble.right"),
-        (3, "Appearance", "textformat.size"),
+        (3, "Appearance", "circle.lefthalf.filled"),
+        (6, "Themes", "paintpalette"),
         (5, "Notifications", "bell"),
         (4, "Filters", "line.3.horizontal.decrease.circle"),
         (2, "Emotes", "face.smiling"),
@@ -131,7 +177,7 @@ struct PreferencesView: View {
                 Spacer(minLength:0)
             }
             .padding(.horizontal,9).padding(.top,48).frame(width:166)
-            .background(SettingsSidebar())
+            .background(SettingsSidebar(floating:prefs.overlay || prefs.floating))
             Divider()
             VStack(alignment:.leading,spacing:0) {
                 Text(sections.first { $0.0 == prefs.section }?.1 ?? "Chat")
@@ -143,7 +189,7 @@ struct PreferencesView: View {
             }
         }
         .ignoresSafeArea(.container,edges:.top)
-        .frame(width:636,height:480)
+        .frame(width:636,height:536)
         .toolbarBackground(.hidden,for:.windowToolbar)
     }
 
@@ -151,8 +197,10 @@ struct PreferencesView: View {
             switch prefs.section {
             case 1: ConnectionsView()
             case 5: Form { AlertSettings() }.formStyle(.grouped)
+            case 6: PaletteSettings(prefs:prefs)
             case 3:
                 Form {
+                    ThemeSettings(prefs:prefs)
                     Section("Messages") {
                         ChatFontPicker(prefs:prefs)
                         PointSetting(title:"Text size",value:$prefs.fontSize,range:12...21)
@@ -196,6 +244,7 @@ struct PreferencesView: View {
                             Text("Minimal mode")
                             Text("⇧⌘M restores controls. Option-drag to move.")
                         }
+                        Toggle("Show composer in Minimal mode",isOn:$prefs.minimalComposer)
                         Toggle("Keep chat on top", isOn: $prefs.floating)
                     }
                     Section("Reading") {
@@ -220,9 +269,14 @@ struct PreferencesView: View {
 }
 
 private struct SettingsSidebar: NSViewRepresentable {
+    let floating: Bool
     final class Sidebar: NSVisualEffectView {
+        var floating = false
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if window == nil {
+                DispatchQueue.main.async { Preferences.shared.settingsFocused = false }
+            }
             let events = [NSWindow.didResizeNotification, NSWindow.didBecomeKeyNotification,
                           NSWindow.didResignKeyNotification]
             for event in events {
@@ -231,6 +285,7 @@ private struct SettingsSidebar: NSViewRepresentable {
                     NotificationCenter.default.addObserver(self,selector:#selector(configureTitleBar),name:event,object:window)
                 }
             }
+            window?.level = floating ? .floating : .normal
             window?.isMovableByWindowBackground = true
             configureTitleBar()
         }
@@ -239,6 +294,9 @@ private struct SettingsSidebar: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 // SwiftUI installs the Settings title bar after the view attaches.
                 guard let window = self?.window else { return }
+                if Preferences.shared.settingsFocused != window.isKeyWindow {
+                    Preferences.shared.settingsFocused = window.isKeyWindow
+                }
                 if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
@@ -252,7 +310,12 @@ private struct SettingsSidebar: NSViewRepresentable {
         view.blendingMode = .behindWindow
         return view
     }
-    func updateNSView(_ view:Sidebar,context:Context) {}
+    func updateNSView(_ view:Sidebar,context:Context) {
+        guard view.floating != floating else { return }
+        view.floating = floating
+        view.window?.level = floating ? .floating : .normal
+        if view.window?.isKeyWindow == true { view.window?.orderFront(nil) }
+    }
 }
 
 private struct PointSetting: View {

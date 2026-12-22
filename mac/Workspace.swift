@@ -16,9 +16,13 @@ final class Tabs: ObservableObject {
     var current: Controls { all.indices.contains(index) ? all[index] : emptySelection }
     weak var focusedPane: Controls?
 
+    var focusedChat: Controls {
+        if let split, focusedPane === split { return split }
+        return current
+    }
+
     func closeCurrentChat() {
-        if let split, focusedPane === split { close(split) }
-        else { close(current) }
+        close(focusedChat)
     }
 
     static func login(_ input: String) -> String? {
@@ -223,11 +227,14 @@ private struct WindowControls: NSViewRepresentable {
     let tabs: Tabs
     let minimal: Bool
     let floating: Bool
+    let overlay: Bool
     final class Host: NSView {
         weak var tabs: Tabs?
         var monitor: Any?
         var minimal = false
         var floating = false
+        var overlay = false
+        var savedWindow: (NSColor,Bool,Bool,NSWindow.CollectionBehavior)?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
@@ -252,7 +259,24 @@ private struct WindowControls: NSViewRepresentable {
         func apply() {
             guard let window else { return }
             if !CommandLine.arguments.contains("--smoke-test") {
-                window.level = floating ? .floating : .normal
+                window.level = overlay || floating ? .floating : .normal
+            }
+            if overlay && savedWindow == nil {
+                savedWindow = (window.backgroundColor,window.isOpaque,window.titlebarAppearsTransparent,window.collectionBehavior)
+                if window.firstResponder is DraftTextView { window.makeFirstResponder(nil) }
+                window.isOpaque = false
+                window.backgroundColor = .clear
+                window.titlebarAppearsTransparent = true
+                var behavior = window.collectionBehavior
+                behavior.remove([.fullScreenPrimary,.fullScreenNone,.moveToActiveSpace])
+                behavior.formUnion([.fullScreenAuxiliary,.canJoinAllSpaces])
+                window.collectionBehavior = behavior
+            } else if !overlay, let saved = savedWindow {
+                window.backgroundColor = saved.0
+                window.isOpaque = saved.1
+                window.titlebarAppearsTransparent = saved.2
+                window.collectionBehavior = saved.3
+                savedWindow = nil
             }
             window.titlebarSeparatorStyle = .none
             window.isMovableByWindowBackground = true
@@ -264,13 +288,17 @@ private struct WindowControls: NSViewRepresentable {
     func makeNSView(context: Context) -> Host { Host() }
     func updateNSView(_ view: Host, context: Context) {
         view.tabs = tabs
+        guard view.minimal != minimal || view.floating != floating || view.overlay != overlay else { return }
         view.minimal = minimal
         view.floating = floating
+        view.overlay = overlay
         view.apply()
     }
 }
 
 struct Workspace: View {
+    @Environment(\.colorScheme) private var scheme
+    private var overlay: Bool { prefs.overlay && !tabs.welcoming }
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject var tabs: Tabs
     var body: some View {
@@ -284,7 +312,14 @@ struct Workspace: View {
         .task(id:prefs.liveAlerts) { await ViewerAlerts.shared.monitor(prefs.liveAlerts) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in tabs.sleepChanged(true) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in tabs.sleepChanged(false) }
-        .background(WindowControls(tabs:tabs,minimal: prefs.minimal && !tabs.welcoming, floating: prefs.floating))
+        .background {
+            if overlay {
+                OverlaySurface(prefs:prefs).allowsHitTesting(false)
+            }
+        }
+        .background(WindowControls(tabs:tabs,minimal:prefs.minimal && !tabs.welcoming,floating:prefs.floating,overlay:overlay))
+        .onChange(of:scheme) { _,_ in if prefs.theme == .auto { prefs.refreshPalette() } }
+        .onChange(of:tabs.welcoming) { _,empty in if empty { prefs.overlay = false } }
         .ignoresSafeArea(.container, edges: .top)
         .sheet(item: $tabs.sheet) { choice in
             sheet(choice)
@@ -411,6 +446,13 @@ struct Palette: View {
             if !tabs.welcoming {
                 commands.append(Action("Find in chat", "magnifyingglass", "⌘F") { tabs.sheet = .find })
             }
+            if !tabs.welcoming {
+                commands.append(Action(Preferences.shared.overlay ? "Exit overlay mode" : "Overlay mode","rectangle.on.rectangle","⌥⌘O") {
+                    dismiss()
+                    Preferences.shared.overlay.toggle()
+                })
+            }
+            commands.append(Action("Themes…","paintpalette") { dismiss(); Preferences.shared.section = 6; openSettings() })
             commands.append(Action(Preferences.shared.minimal ? "Exit minimal mode" : "Minimal mode", "rectangle.dashed", "⇧⌘M") {
                 dismiss()
                 Preferences.shared.minimal.toggle()

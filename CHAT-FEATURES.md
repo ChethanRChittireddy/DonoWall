@@ -4,6 +4,8 @@ The reference for this review is [Chatterino d0b309f](https://github.com/Chatter
 
 ## Mac viewer checklist
 
+[Chatterino overlay](https://github.com/Chatterino/chatterino2/blob/master/src/widgets/OverlayWindow.cpp) supports background opacity. DonoWall floats the same panes with ⌥⌘O, preserving drafts, accounts and splits. Minimal mode can keep the signed-in composer visible. Themes remember separate light and dark palettes.
+
 Appearance offers searchable installed Mac font families for chat, with System as the default, and optional alternating message backgrounds. Keep wrapped lines together, preserve shading when prepending history or evicting rows, and give mention and search highlights priority.
 
 Next for reading comfort, add a small sample transcript to Appearance, a reset for typography alone, and keyboard shortcuts to enlarge, reduce and reset chat text. Follow the Mac clock preference for timestamps and offer seconds for busy rooms. [Chatterino’s settings](https://github.com/Chatterino/chatterino2/blob/d0b309f7e3262c5a5e1159d2d32d47324e1e31dd/src/singletons/Settings.hpp) include a configurable timestamp format.
